@@ -56,7 +56,16 @@ export default function Insurance({ items: raw = [], owners = [], onSave }) {
 
   const save = (p, editingId) => onSave(editingId ? items.map((x) => (x.id === editingId ? { ...p, id: editingId } : x)) : [...items, { ...p, id: uid() }]);
   // onSave מקבל את הרשימה החדשה; הסנכרון להוצאות העתידיות נעשה ב-App
-  const remove = (p) => confirm(`למחוק את "${p.type} — ${p.company}"?`) && onSave(items.filter((x) => x.id !== p.id));
+  // מחיקה בשני שלבים בתוך הכרטיס — בלי חלון confirm של הדפדפן, שבטלפון לפעמים חסום ולא מופיע בכלל
+  const [confirmId, setConfirmId] = useState(null);
+  const [delErr, setDelErr] = useState('');
+  const remove = async (p) => {
+    setDelErr('');
+    try {
+      await onSave(items.filter((x) => x.id !== p.id));
+      setConfirmId(null); setEditing(null);
+    } catch (e) { setDelErr('המחיקה נכשלה: ' + e.message); }
+  };
   const copy = async (num) => {
     try { await navigator.clipboard.writeText(num); setCopied(num); setTimeout(() => setCopied(''), 1500); } catch { /* ignore */ }
   };
@@ -116,11 +125,22 @@ export default function Insurance({ items: raw = [], owners = [], onSave }) {
                       </dl>
                       {p.renews && p.period === 'year' && <p className="ins-renew">מתחדש כל שנה · מופיע בהוצאות העתידיות ב-<bdi>{dateFmt(p.to || p.from)}</bdi></p>}
                       {p.note && <p className="ins-note">{p.note}</p>}
+                      {confirmId === p.id && delErr && <p className="err">{delErr}</p>}
                       <div className="ins-foot">
                         <span className={`ins-status ${st.key}`}>{st.text}</span>
                         <span>
-                          <button className="link" onClick={() => setEditing(p)}>עריכה</button>
-                          <button className="icon-btn" onClick={() => remove(p)} aria-label="מחיקה">✕</button>
+                          {confirmId === p.id ? (
+                            <>
+                              <span className="muted">למחוק?</span>
+                              <button className="btn ghost danger small" onClick={() => remove(p)}>כן, למחוק</button>
+                              <button className="link" onClick={() => setConfirmId(null)}>ביטול</button>
+                            </>
+                          ) : (
+                            <>
+                              <button className="link" onClick={() => setEditing(p)}>עריכה</button>
+                              <button className="link danger-link" onClick={() => { setConfirmId(p.id); setDelErr(''); }}>מחיקה</button>
+                            </>
+                          )}
                         </span>
                       </div>
                     </li>
@@ -132,12 +152,13 @@ export default function Insurance({ items: raw = [], owners = [], onSave }) {
         </>
       )}
 
-      {editing && <InsuranceForm key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} owners={owners} onClose={() => setEditing(null)} onSave={(p) => save(p, editing === 'new' ? null : editing.id)} />}
+      {editing && <InsuranceForm key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? null : editing} owners={owners} onClose={() => setEditing(null)} onSave={(p) => save(p, editing === 'new' ? null : editing.id)} onDelete={editing === 'new' ? null : () => remove(editing)} />}
     </section>
   );
 }
 
-function InsuranceForm({ initial, owners, onClose, onSave }) {
+function InsuranceForm({ initial, owners, onClose, onSave, onDelete }) {
+  const [sure, setSure] = useState(false);
   const [f, setF] = useState(() => initial ? { ...initial } : {
     type: INS_TYPES[0], company: INS_COMPANIES[0], coverage: '', insured: owners[0] || '',
     premium: '', period: 'month', from: todayISO(), to: '', policy: '', note: '',
@@ -219,6 +240,9 @@ function InsuranceForm({ initial, owners, onClose, onSave }) {
         <label className="full">הערה<input value={f.note} onChange={set('note')} placeholder="לא חובה — למשל: סוכן, טלפון, מתי לבדוק חידוש" /></label>
         {err && <p className="err full">{err}</p>}
         <div className="form-actions full">
+          {onDelete && (sure
+            ? <button type="button" className="btn ghost danger" style={{ marginInlineEnd: 'auto' }} onClick={async () => { try { await onDelete(); } catch (ex) { setErr('המחיקה נכשלה: ' + ex.message); } }}>כן, למחוק את הביטוח</button>
+            : <button type="button" className="btn ghost danger" style={{ marginInlineEnd: 'auto' }} onClick={() => setSure(true)}>מחיקת הביטוח</button>)}
           <button type="button" className="btn ghost" onClick={onClose}>ביטול</button>
           <button className="btn primary">{initial ? 'שמירה' : 'הוספה'}</button>
         </div>

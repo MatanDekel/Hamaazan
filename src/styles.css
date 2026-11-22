@@ -529,3 +529,5 @@ body::before { background: color-mix(in srgb, #ffffff 88%, transparent); }
 .ge-fund input { width: 1.1rem; height: 1.1rem; accent-color: var(--accent); flex: none; }
 .ge-fund span { display: flex; flex-direction: column; }
 .ge-fund small { color: var(--ink-3); font-size: .78rem; }
+.danger-link { color: var(--down); }
+.btn.small { padding: .25rem .7rem; font-size: .85rem; }
