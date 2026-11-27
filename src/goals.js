@@ -59,13 +59,17 @@ export function autoGoal(row, months, month) {
 }
 
 // היעדים של חודש מסוים, עם ההוצאה בפועל ומקור היעד
-export function goalsForMonth(rows, model, overrides = {}, month) {
+export function goalsForMonth(rows, model, overrides = {}, month, noCarry) {
   const idx = model.months.indexOf(month);
   const manual = overrides[month] || {};
   return rows.map((r) => {
     const hasManual = manual[r.key] != null;
     const goal = hasManual ? +manual[r.key] : autoGoal(r, model.months, month);
-    return { ...r, goal, source: hasManual ? 'manual' : goal == null ? 'none' : 'auto', value: idx >= 0 ? r.values[idx] : 0 };
+    return {
+      ...r, goal, source: hasManual ? 'manual' : goal == null ? 'none' : 'auto',
+      value: idx >= 0 ? r.values[idx] : 0,
+      projected: Math.round(projectRow(r, model, month, noCarry)),
+    };
   });
 }
 
@@ -94,4 +98,48 @@ export function moveOverrides(overrides = {}, from, to) {
     out[m] = n;
   });
   return out;
+}
+
+/*
+  צפי: הוצאות שהיו בחודש הקודם באותה קטגוריה צפויות לחזור גם החודש,
+  חוץ מקטגוריות משתנות (ברירת מחדל: "אחר", "משתנות").
+  - החודש הנוכחי: מה שכבר יצא, או סכום החודש הקודם אם הוא גבוה יותר.
+  - חודש עתידי: סכום החודש המלא האחרון; בקטגוריה משתנה — ממוצע 3 החודשים המלאים האחרונים.
+  - חודש שעבר: מה שיצא בפועל.
+*/
+export const DEFAULT_NO_CARRY = ['אחר', 'משתנות', 'הוצאות משתנות'];
+export const carries = (name, noCarry = DEFAULT_NO_CARRY) => !noCarry.includes(name);
+
+function catProjection(name, values, months, month, noCarry) {
+  const cur = months.length - 1, lastFull = months.length - 2;
+  const idx = months.indexOf(month);
+  const carry = carries(name, noCarry);
+  if (idx === cur) {
+    const spent = values[cur] || 0, prev = values[cur - 1] || 0;
+    return carry ? Math.max(spent, prev) : spent;
+  }
+  if (idx === -1 && month > months[cur]) {
+    if (carry) return values[lastFull] || 0;
+    const p = []; for (let i = lastFull; i >= 0 && p.length < 3; i--) p.push(values[i] || 0);
+    return p.length ? p.reduce((a, b) => a + b, 0) / p.length : 0;
+  }
+  return idx >= 0 ? values[idx] || 0 : 0;
+}
+
+// צפי לקטגוריה עילית (סכום תתי-הקטגוריות) או לקטגוריה
+export function projectUnit(unit, model, month, noCarry) {
+  const cats = unit.cats && unit.cats.length ? unit.cats : [{ name: unit.name, values: unit.values }];
+  return cats.reduce((t, c) => t + catProjection(c.name, c.values, model.months, month, noCarry), 0);
+}
+
+export function projectRow(row, model, month, noCarry) {
+  if (row.isGroup) {
+    const u = model.list.find((x) => x.key === row.key);
+    return u ? projectUnit(u, model, month, noCarry) : 0;
+  }
+  return catProjection(row.name, row.values, model.months, month, noCarry);
+}
+
+export function projectTotal(model, month, noCarry) {
+  return model.list.reduce((t, u) => t + projectUnit(u, model, month, noCarry), 0);
 }

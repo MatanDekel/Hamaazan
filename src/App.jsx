@@ -112,7 +112,7 @@ function Shell({ family, funds, manual = [], plans = [], api, user, demo, onLogo
           ? <FundDetail fund={open} family={family} api={api} onBack={() => setOpenId(null)} />
           : <Investments funds={funds} family={family} api={api} onOpen={setOpenId} onAdd={() => setAdding(true)} />)}
         {tab === 'expenses' && <Expenses exp={exp} model={model} api={api} groups={groups || []} onSaveGroups={(g) => api.updateFamily({ expenseGroups: g })}
-          categoryNames={family.categoryNames || {}} budgets={family.budgets || {}} budgetOverrides={family.budgetOverrides || {}} customCategories={family.customCategories || []}
+          categoryNames={family.categoryNames || {}} budgets={family.budgets || {}} budgetOverrides={family.budgetOverrides || {}} customCategories={family.customCategories || []} noCarry={family.noCarry}
           onUpdate={(patch) => api.updateFamily(JSON.parse(JSON.stringify(patch)))}
           recurring={family.recurring || []} onSaveRecurring={(r) => api.updateFamily({ recurring: r })} />}
         {tab === 'dash' && <Dashboards exp={exp} model={model} budgets={family.budgets || {}} overrides={family.budgetOverrides || {}} groups={groups || []} />}
