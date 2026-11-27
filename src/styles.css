@@ -693,3 +693,5 @@ body::before { background: color-mix(in srgb, #ffffff 88%, transparent); }
   .mc-row .unit-name { grid-column: 1; grid-row: 1; }
   .mc-row .mc-bar { grid-column: 1 / -1; grid-row: 2; }
 }
+/* רשימת החודשים שנפתחת: גודל רגיל, רק הכותרת הסגורה גדולה */
+.mp-label select option { font-family: var(--sans); font-size: 1rem; font-weight: 400; }
