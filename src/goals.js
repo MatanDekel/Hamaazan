@@ -143,3 +143,50 @@ export function projectRow(row, model, month, noCarry) {
 export function projectTotal(model, month, noCarry) {
   return model.list.reduce((t, u) => t + projectUnit(u, model, month, noCarry), 0);
 }
+
+/*
+  "צפוי לצאת" = היעד. מספר אחד לכל קטגוריה בכל חודש:
+  - אם עדכנת ידנית לחודש הזה — מה שעדכנת;
+  - אחרת: כמה שיצא בקטגוריה בחודש שלפניו;
+  - בקטגוריות משתנות ("אחר", "משתנות") — אין צפוי אוטומטי, רק אם עדכנת ידנית.
+  לחודש עתידי, "החודש שלפניו" הוא החודש הנוכחי — או החודש המלא האחרון אם יצא בו יותר.
+  קטגוריה עילית: סכום תתי-הקטגוריות.
+*/
+export function monthPlan(model, month, overrides = {}, noCarry = DEFAULT_NO_CARRY) {
+  const { months } = model;
+  const cur = months.length - 1, lastFull = months.length - 2;
+  const idx = months.indexOf(month);
+  const future = idx === -1 && month > months[cur];
+  const manual = overrides[month] || {};
+  const prevIndex = (values) => {
+    if (future) return (values[cur] || 0) >= (values[lastFull] || 0) ? cur : lastFull;
+    return idx > 0 ? idx - 1 : -1;
+  };
+  const units = model.list.map((u) => {
+    const raw = u.cats && u.cats.length ? u.cats : [{ name: u.name, values: u.values }];
+    const cats = raw.map((c) => {
+      const key = 'c:' + c.name;
+      const carry = carries(c.name, noCarry);
+      const pi = prevIndex(c.values);
+      const prev = pi >= 0 ? Math.round(c.values[pi] || 0) : null;
+      const isManual = manual[key] != null;
+      const goal = isManual ? +manual[key] : carry && prev ? prev : null;
+      const spent = idx >= 0 ? c.values[idx] || 0 : 0;
+      return { name: c.name, key, carry, prev, prevMonth: pi >= 0 ? months[pi] : null, goal, isManual, spent };
+    });
+    const withGoal = cats.filter((c) => c.goal != null);
+    const goal = withGoal.length ? withGoal.reduce((t, c) => t + c.goal, 0) : null;
+    const spent = cats.reduce((t, c) => t + c.spent, 0);
+    // צפי לסוף החודש: בכל קטגוריה — מה שכבר יצא, או הצפוי אם הוא יותר
+    const projected = cats.reduce((t, c) => t + Math.max(c.spent, c.goal ?? 0), 0);
+    return { u, key: u.key, name: u.name, color: u.color, group: u.group, cats, goal, spent, projected,
+      prev: cats.reduce((t, c) => t + (c.prev || 0), 0) };
+  });
+  return {
+    units,
+    spent: units.reduce((t, x) => t + x.spent, 0),
+    goal: units.reduce((t, x) => t + (x.goal || 0), 0),
+    projected: units.reduce((t, x) => t + x.projected, 0),
+    future, current: idx === cur,
+  };
+}

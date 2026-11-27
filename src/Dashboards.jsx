@@ -3,13 +3,13 @@ import { monthLong, PALETTE, REST_COLOR, fullAvg } from './expenseCalc';
 import { ils, pct } from './calc';
 import { StackedBars, PairBars, TrendTable } from './charts';
 import { LoadState } from './Expenses';
-import { goalRows, autoGoal } from './goals';
+import { monthPlan } from './goals';
 import { monthShort } from './expenseCalc';
 
 const RANGES = [6, 12, 24];
 const TOP = 6;
 
-export default function Dashboards({ exp, model, budgets = {}, overrides = {}, groups = [] }) {
+export default function Dashboards({ exp, model, overrides = {}, noCarry }) {
   const [top, setTop] = useState('');
   const [sub, setSub] = useState('');
   const unit = model && top ? model.list.find((u) => u.key === top) : null;
@@ -39,7 +39,7 @@ export default function Dashboards({ exp, model, budgets = {}, overrides = {}, g
           <FilterBar model={model} unit={unit} top={top} sub={sub} onTop={pickTop} onSub={pickSub} onClear={() => pickTop('')} />
           {unit
             ? <Filtered model={model} unit={unit} sub={sub} onSub={pickSub} />
-            : <Overview model={model} onOpen={pickTop} goals={goalRows(model, budgets, groups)} overrides={overrides} />}
+            : <Overview model={model} onOpen={pickTop} overrides={overrides} noCarry={noCarry} />}
         </>
       )}
     </section>
@@ -67,7 +67,7 @@ function FilterBar({ model, unit, top, sub, onTop, onSub, onClear }) {
   );
 }
 
-function Overview({ model, onOpen, goals = [], overrides = {} }) {
+function Overview({ model, onOpen, overrides = {}, noCarry }) {
   const { months, list, incomeList, total, income } = model;
   const lastFull = months[months.length - 2];
   const avgIn = fullAvg(income), avgOut = fullAvg(total);
@@ -90,7 +90,7 @@ function Overview({ model, onOpen, goals = [], overrides = {} }) {
         <div><dt>שיעור חיסכון</dt><dd>{rate == null ? '—' : `${Math.round(rate * 100)}%`}</dd></div>
       </dl>
 
-      {goals.length > 0 && <GoalHistory model={model} goals={goals} overrides={overrides} />}
+      <GoalHistory model={model} overrides={overrides} noCarry={noCarry} />
 
       <div className="dash-block">
         <h2 className="sec">הכנסות מול הוצאות</h2>
@@ -188,48 +188,46 @@ function Filtered({ model, unit, sub, onSub }) {
   );
 }
 
-/* ---------- עמדנו ביעד? היסטוריה לפי חודש ---------- */
+/* ---------- עמדנו בצפוי? היסטוריה לפי חודש ---------- */
 
-function GoalHistory({ model, goals, overrides }) {
+function GoalHistory({ model, overrides, noCarry }) {
   const months = model.months.slice(0, -1); // רק חודשים מלאים
   const order = months.map((_, i) => i).reverse(); // החדש ביותר ראשון
-  // היעד של כל חודש: ידני אם נקבע, אחרת ממוצע 3 החודשים שלפניו
-  const goalAt = (g, i) => (overrides[months[i]]?.[g.key] != null ? +overrides[months[i]][g.key] : autoGoal(g, model.months, months[i]));
-  const status = (g, i) => { const t = goalAt(g, i); return t == null ? null : g.values[i] <= t; };
-  const allMet = months.map((_, i) => { const st = goals.map((g) => status(g, i)).filter((x) => x != null); return st.length ? st.every(Boolean) : null; });
-  const countOf = (arr) => ({ met: arr.filter((x) => x === true).length, of: arr.filter((x) => x != null).length });
-  const all = countOf(allMet);
+  const plans = months.map((m) => monthPlan(model, m, overrides, noCarry));
+  const keys = model.list.map((u) => u.key).filter((k) => plans.some((p) => p.units.find((x) => x.key === k)?.goal != null));
+  if (!keys.length) return null;
+  const cell = (pi, k) => { const x = plans[pi].units.find((y) => y.key === k); return x && x.goal != null ? { ok: x.spent <= x.goal, x } : null; };
+  const allMet = plans.map((p, pi) => { const cs = keys.map((k) => cell(pi, k)).filter(Boolean); return cs.length ? cs.every((c) => c.ok) : null; });
+  const count = (arr) => ({ met: arr.filter((v) => v === true).length, of: arr.filter((v) => v != null).length });
+  const all = count(allMet);
   return (
     <div className="dash-block">
-      <h2 className="sec">עמדתם ביעדים?</h2>
-      <p className="range-note">✓ בתוך היעד · ✕ חריגה · – אין עדיין 3 חודשים קודמים לחישוב. היעד של כל חודש הוא ממוצע 3 החודשים שלפניו, או מה שקבעת לאותו חודש. החודש האחרון שהסתיים מופיע ראשון.</p>
+      <h2 className="sec">עמדתם בצפוי?</h2>
+      <p className="range-note">✓ יצא פחות מהצפוי · ✕ יצא יותר · – אין צפוי. הצפוי של כל חודש הוא מה שיצא בחודש שלפניו, או מה שעדכנת. החודש האחרון שהסתיים מופיע ראשון.</p>
       <div className="table-wrap">
         <table className="goal-hist">
           <thead>
             <tr>
-              <th>יעד</th>
+              <th>קטגוריה</th>
               <th>עמדתם</th>
               {order.map((i) => <th key={months[i]}>{monthShort(months[i])}<small>{months[i].slice(2, 4)}</small></th>)}
             </tr>
           </thead>
           <tbody>
-            {goals.map((g) => {
-              const st = months.map((_, i) => status(g, i));
-              const c = countOf(st);
-              const last = order.length ? goalAt(g, order[0]) : null;
+            {keys.map((k) => {
+              const u = model.list.find((x) => x.key === k);
+              const st = months.map((_, i) => { const c = cell(i, k); return c ? c.ok : null; });
+              const c = count(st);
               return (
-                <tr key={g.key} className={g.nested ? 'gh-nested' : ''}>
-                  <td>
-                    <span className="unit-name">{g.nested ? <span className="sub-mark" aria-hidden="true">↳</span> : <i style={{ background: g.color }} />}{g.name}</span>
-                    <span className="unit-sub">{last != null ? `יעד אחרון ${ils(last)}` : 'עוד אין יעד'}{g.parent && !g.nested ? ` · ${g.parent}` : ''}</span>
-                  </td>
+                <tr key={k}>
+                  <td><span className="unit-name"><i style={{ background: u.color }} />{u.name}</span></td>
                   <td className={`num gh-met ${c.of && c.met === c.of ? 'up' : c.met < c.of / 2 ? 'down' : ''}`}>{c.of ? `${c.met}/${c.of}` : '—'}</td>
                   {order.map((i) => {
-                    const x = st[i]; const t = goalAt(g, i);
+                    const ce = cell(i, k);
                     return (
                       <td key={months[i]} className="gh-cell">
-                        {x == null ? <span className="gh-dot none">–</span>
-                          : <span className={`gh-dot ${x ? 'ok' : 'over'}`} title={`${monthLong(months[i])}: ${ils(g.values[i])} מתוך ${ils(t)}`}>{x ? '✓' : '✕'}</span>}
+                        {!ce ? <span className="gh-dot none">–</span>
+                          : <span className={`gh-dot ${ce.ok ? 'ok' : 'over'}`} title={`${monthLong(months[i])}: ${ils(ce.x.spent)} מתוך ${ils(ce.x.goal)}`}>{ce.ok ? '✓' : '✕'}</span>}
                       </td>
                     );
                   })}
@@ -237,7 +235,7 @@ function GoalHistory({ model, goals, overrides }) {
               );
             })}
             <tr className="gh-all">
-              <td><strong>כל היעדים</strong></td>
+              <td><strong>הכול</strong></td>
               <td className="num gh-met"><strong>{all.of ? `${all.met}/${all.of}` : '—'}</strong></td>
               {order.map((i) => <td key={months[i]} className="gh-cell">{allMet[i] == null ? <span className="gh-dot none">–</span> : <span className={`gh-dot ${allMet[i] ? 'ok' : 'over'}`}>{allMet[i] ? '✓' : '✕'}</span>}</td>)}
             </tr>

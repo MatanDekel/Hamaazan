@@ -115,7 +115,7 @@ function Shell({ family, funds, manual = [], plans = [], api, user, demo, onLogo
           categoryNames={family.categoryNames || {}} budgets={family.budgets || {}} budgetOverrides={family.budgetOverrides || {}} customCategories={family.customCategories || []} noCarry={family.noCarry}
           onUpdate={(patch) => api.updateFamily(JSON.parse(JSON.stringify(patch)))}
           recurring={family.recurring || []} onSaveRecurring={(r) => api.updateFamily({ recurring: r })} />}
-        {tab === 'dash' && <Dashboards exp={exp} model={model} budgets={family.budgets || {}} overrides={family.budgetOverrides || {}} groups={groups || []} />}
+        {tab === 'dash' && <Dashboards exp={exp} model={model} overrides={family.budgetOverrides || {}} noCarry={family.noCarry} />}
         {tab === 'plans' && <Plans plans={plans} api={api} />}
         {tab === 'ins' && <Insurance items={family.insurance || []} owners={family.owners || []} onSave={(list) => api.updateFamily(JSON.parse(JSON.stringify({ insurance: list, recurring: syncRecurring(list, family.recurring || []) })))} />}
         {tab === 'family' && <Family family={family} api={api} myEmail={user.email?.toLowerCase()} demo={demo} />}
