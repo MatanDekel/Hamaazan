@@ -31,6 +31,7 @@ export const demoFamily = {
   memberEmails: ['noa@example.com', 'itay@example.com'],
   owners: ['נועה', 'איתי'],
   expenseGroups: demoGroups,
+  budgets: { 'g:food': 3900, 'g:car': 850, 'g:fun': 750, 'c:וולט ומשלוחים': 450 },
   insurance: [
     { id: 'i1', type: 'ביטוח חיים', company: 'הראל', coverage: 'ריסק — 1,200,000 ₪', insured: 'נועה', premium: 62, period: 'month', from: '2023-02-01', to: '2043-02-01', policy: '0123456789', note: '' },
     { id: 'i2', type: 'ביטוח חיים', company: 'הראל', coverage: 'ריסק — 1,200,000 ₪', insured: 'איתי', premium: 71, period: 'month', from: '2023-02-01', to: '2043-02-01', policy: '0123456790', note: '' },

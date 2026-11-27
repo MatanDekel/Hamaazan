@@ -112,9 +112,10 @@ function Shell({ family, funds, manual = [], plans = [], api, user, demo, onLogo
           ? <FundDetail fund={open} family={family} api={api} onBack={() => setOpenId(null)} />
           : <Investments funds={funds} family={family} api={api} onOpen={setOpenId} onAdd={() => setAdding(true)} />)}
         {tab === 'expenses' && <Expenses exp={exp} model={model} api={api} groups={groups || []} onSaveGroups={(g) => api.updateFamily({ expenseGroups: g })}
-          categoryNames={family.categoryNames || {}} onRenameCategory={(names, g) => api.updateFamily({ categoryNames: names, expenseGroups: g })}
+          categoryNames={family.categoryNames || {}} budgets={family.budgets || {}} customCategories={family.customCategories || []}
+          onUpdate={(patch) => api.updateFamily(JSON.parse(JSON.stringify(patch)))}
           recurring={family.recurring || []} onSaveRecurring={(r) => api.updateFamily({ recurring: r })} />}
-        {tab === 'dash' && <Dashboards exp={exp} model={model} />}
+        {tab === 'dash' && <Dashboards exp={exp} model={model} budgets={family.budgets || {}} groups={groups || []} />}
         {tab === 'plans' && <Plans plans={plans} api={api} />}
         {tab === 'ins' && <Insurance items={family.insurance || []} owners={family.owners || []} onSave={(list) => api.updateFamily(JSON.parse(JSON.stringify({ insurance: list, recurring: syncRecurring(list, family.recurring || []) })))} />}
         {tab === 'family' && <Family family={family} api={api} myEmail={user.email?.toLowerCase()} demo={demo} />}

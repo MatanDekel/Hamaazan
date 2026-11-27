@@ -3,11 +3,13 @@ import { monthLong, PALETTE, REST_COLOR, fullAvg } from './expenseCalc';
 import { ils, pct } from './calc';
 import { StackedBars, PairBars, TrendTable } from './charts';
 import { LoadState } from './Expenses';
+import { goalRows } from './goals';
+import { monthShort } from './expenseCalc';
 
 const RANGES = [6, 12, 24];
 const TOP = 6;
 
-export default function Dashboards({ exp, model }) {
+export default function Dashboards({ exp, model, budgets = {}, groups = [] }) {
   const [top, setTop] = useState('');
   const [sub, setSub] = useState('');
   const unit = model && top ? model.list.find((u) => u.key === top) : null;
@@ -37,7 +39,7 @@ export default function Dashboards({ exp, model }) {
           <FilterBar model={model} unit={unit} top={top} sub={sub} onTop={pickTop} onSub={pickSub} onClear={() => pickTop('')} />
           {unit
             ? <Filtered model={model} unit={unit} sub={sub} onSub={pickSub} />
-            : <Overview model={model} onOpen={pickTop} />}
+            : <Overview model={model} onOpen={pickTop} goals={goalRows(model, budgets, groups)} />}
         </>
       )}
     </section>
@@ -65,7 +67,7 @@ function FilterBar({ model, unit, top, sub, onTop, onSub, onClear }) {
   );
 }
 
-function Overview({ model, onOpen }) {
+function Overview({ model, onOpen, goals = [] }) {
   const { months, list, incomeList, total, income } = model;
   const lastFull = months[months.length - 2];
   const avgIn = fullAvg(income), avgOut = fullAvg(total);
@@ -87,6 +89,8 @@ function Overview({ model, onOpen }) {
         <div><dt>נשאר בממוצע</dt><dd className={avgIn - avgOut >= 0 ? 'up' : 'down'}>{ils(avgIn - avgOut)}</dd></div>
         <div><dt>שיעור חיסכון</dt><dd>{rate == null ? '—' : `${Math.round(rate * 100)}%`}</dd></div>
       </dl>
+
+      {goals.length > 0 && <GoalHistory model={model} goals={goals} />}
 
       <div className="dash-block">
         <h2 className="sec">הכנסות מול הוצאות</h2>
@@ -180,6 +184,59 @@ function Filtered({ model, unit, sub, onSub }) {
           </ul>
         </div>
       )}
+    </div>
+  );
+}
+
+/* ---------- עמדנו ביעד? היסטוריה לפי חודש ---------- */
+
+function GoalHistory({ model, goals }) {
+  const months = model.months.slice(0, -1); // רק חודשים מלאים
+  const order = months.map((_, i) => i).reverse(); // החדש ביותר ראשון, כדי שייראה בלי גלילה
+  const allMet = months.map((_, i) => goals.every((g) => g.values[i] <= g.goal));
+  const metCount = allMet.filter(Boolean).length;
+  return (
+    <div className="dash-block">
+      <h2 className="sec">עמדתם ביעדים?</h2>
+      <p className="range-note">✓ בתוך היעד · ✕ חריגה. החודש האחרון שהסתיים מופיע ראשון. את הסכומים המדויקים רואים בלשונית הוצאות, בכל חודש.</p>
+      <div className="table-wrap">
+        <table className="goal-hist">
+          <thead>
+            <tr>
+              <th>יעד</th>
+              <th>עמדתם</th>
+              {order.map((i) => <th key={months[i]}>{monthShort(months[i])}<small>{months[i].slice(2, 4)}</small></th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {goals.map((g) => {
+              const met = months.filter((_, i) => g.values[i] <= g.goal).length;
+              return (
+                <tr key={g.key}>
+                  <td>
+                    <span className="unit-name"><i style={{ background: g.color }} />{g.name}</span>
+                    <span className="unit-sub">{ils(g.goal)} לחודש</span>
+                  </td>
+                  <td className={`num gh-met ${met === months.length ? 'up' : met < months.length / 2 ? 'down' : ''}`}>{met}/{months.length}</td>
+                  {order.map((i) => {
+                    const m = months[i]; const v = g.values[i]; const over = v > g.goal;
+                    return (
+                      <td key={m} className="gh-cell">
+                        <span className={`gh-dot ${over ? 'over' : 'ok'}`} title={`${monthLong(m)}: ${ils(v)} מתוך ${ils(g.goal)}`}>{over ? '✕' : '✓'}</span>
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+            <tr className="gh-all">
+              <td><strong>כל היעדים</strong></td>
+              <td className="num gh-met"><strong>{metCount}/{months.length}</strong></td>
+              {order.map((i) => <td key={months[i]} className="gh-cell"><span className={`gh-dot ${allMet[i] ? 'ok' : 'over'}`}>{allMet[i] ? '✓' : '✕'}</span></td>)}
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }

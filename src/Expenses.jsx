@@ -6,8 +6,9 @@ import Recurring, { dueInMonth } from './Recurring';
 import { Modal, DateInput } from './ui';
 import { usePlans, BulkAssign } from './Plans';
 import { todayISO } from './constants';
+import { goalRows, moveBudget } from './goals';
 
-export default function Expenses({ exp, model, api, groups, onSaveGroups, recurring, onSaveRecurring, categoryNames, onRenameCategory }) {
+export default function Expenses({ exp, model, api, groups, onSaveGroups, recurring, onSaveRecurring, categoryNames, budgets = {}, customCategories = [], onUpdate }) {
   const [mode, setMode] = useState('month');
   const [sel, setSel] = useState(null);
   const [editing, setEditing] = useState(null); // null | 'new' | עסקה ידנית
@@ -15,24 +16,24 @@ export default function Expenses({ exp, model, api, groups, onSaveGroups, recurr
   return (
     <section>
       <div className="toolbar">
-        <h1 className="page-title">{mode === 'manage' ? 'קטגוריות עיליות' : 'הוצאות'}</h1>
+        <h1 className="page-title">{mode === 'manage' ? 'קטגוריות ויעדים' : 'הוצאות'}</h1>
         <div className="row">
           <button className="btn ghost" onClick={() => setEditing('new')}>הוספה ידנית</button>
           <button className="btn ghost" onClick={exp.reload} disabled={exp.loading}>{exp.loading ? 'טוען…' : 'רענון מ-RiseUp'}</button>
           {mode === 'manage'
             ? <button className="btn primary" onClick={() => setMode('month')}>חזרה להוצאות</button>
-            : <button className="btn primary" onClick={() => setMode('manage')}>קטגוריות עיליות</button>}
+            : <button className="btn primary" onClick={() => setMode('manage')}>קטגוריות ויעדים</button>}
         </div>
       </div>
 
       <LoadState exp={exp} model={model} />
-      {model && mode === 'month' && <MonthView model={model} sel={sel} setSel={setSel} onManage={() => setMode('manage')} onEdit={setEditing} recurring={recurring || []} />}
+      {model && mode === 'month' && <MonthView model={model} sel={sel} setSel={setSel} onManage={() => setMode('manage')} onEdit={setEditing} recurring={recurring || []} goals={goalRows(model, budgets, groups)} />}
       {editing && model && (
-        <ManualForm initial={editing === 'new' ? null : editing} model={model}
+        <ManualForm initial={editing === 'new' ? null : editing} model={model} customCategories={customCategories}
           defaultDate={sel && sel !== model.months[model.months.length - 1] ? `${sel}-15` : todayISO()}
           onClose={() => setEditing(null)} api={api} />
       )}
-      {model && mode === 'manage' && <ManageGroups model={model} groups={groups} onSave={onSaveGroups} names={categoryNames} onRename={onRenameCategory} />}
+      {model && mode === 'manage' && <ManageGroups model={model} groups={groups} onSave={onSaveGroups} names={categoryNames} budgets={budgets} customCategories={customCategories} onUpdate={onUpdate} />}
       {mode === 'month' && <Recurring items={recurring} onSave={onSaveRecurring} />}
     </section>
   );
@@ -86,21 +87,21 @@ function futureMonths(current, n = 12) {
   });
 }
 
-function MonthView({ model, sel, setSel, onManage, onEdit, recurring }) {
+function MonthView({ model, sel, setSel, onManage, onEdit, recurring, goals }) {
   const current = model.months[model.months.length - 1];
   const allMonths = [...model.months, ...futureMonths(current)];
   if (sel && sel > current) {
     return (
       <>
         <MonthPicker months={allMonths} current={current} month={sel} onChange={setSel} />
-        <FutureMonth model={model} month={sel} recurring={recurring} />
+        <FutureMonth model={model} month={sel} recurring={recurring} goals={goals} />
       </>
     );
   }
-  return <PastMonth model={model} sel={sel} setSel={setSel} onManage={onManage} onEdit={onEdit} allMonths={allMonths} current={current} />;
+  return <PastMonth model={model} sel={sel} setSel={setSel} onManage={onManage} onEdit={onEdit} allMonths={allMonths} current={current} goals={goals} />;
 }
 
-function FutureMonth({ model, month, recurring }) {
+function FutureMonth({ model, month, recurring, goals }) {
   const due = dueInMonth(recurring, month);
   const dueTotal = due.reduce((t, d) => t + d.amount, 0);
   const avg = fullAvg(model.total);
@@ -112,6 +113,9 @@ function FutureMonth({ model, month, recurring }) {
         <div><dt>הערכה לכל החודש</dt><dd>{ils(avg + dueTotal)}</dd></div>
       </dl>
       <p className="hint">זה חודש עתידי, אז עוד אין בו עסקאות. ההערכה היא הממוצע החודשי שלכם ועוד ההוצאות העתידיות שנופלות בחודש הזה.</p>
+      {goals.length > 0 && (
+        <p className="hint">סך היעדים החודשיים שלכם: {ils(goals.filter((g) => g.isGroup || !g.parent).reduce((t, g) => t + g.goal, 0))}.</p>
+      )}
       <h2 className="sec">מה מגיע ב{monthLong(month)}</h2>
       {due.length ? (
         <ul className="tx-list future-list">
@@ -127,7 +131,7 @@ function FutureMonth({ model, month, recurring }) {
   );
 }
 
-function PastMonth({ model, sel, setSel, onManage, onEdit, allMonths, current }) {
+function PastMonth({ model, sel, setSel, onManage, onEdit, allMonths, current, goals }) {
   const { months, list, total, income } = model;
   const month = sel && months.includes(sel) ? sel : months[months.length - 2];
   const i = months.indexOf(month);
@@ -158,6 +162,8 @@ function PastMonth({ model, sel, setSel, onManage, onEdit, allMonths, current })
         <p className="hint">{ungrouped} קטגוריות עוד לא משויכות לקטגוריה עילית. <button className="link" onClick={onManage}>לשיוך</button></p>
       )}
 
+      <MonthGoals goals={goals} i={i} month={month} isCurrent={isCurrent} onManage={onManage} />
+
       <h2 className="sec">לאן הלך הכסף ב{monthLong(month)}</h2>
       {!rows.length && <p className="muted">אין הוצאות בחודש הזה.</p>}
       <ul className="month-cats">
@@ -183,6 +189,49 @@ function PastMonth({ model, sel, setSel, onManage, onEdit, allMonths, current })
       <ManualList model={model} month={month} onEdit={onEdit} />
       <ExcludedList model={model} month={month} />
     </>
+  );
+}
+
+/* ---------- יעדים בחודש ---------- */
+
+function MonthGoals({ goals, i, month, isCurrent, onManage }) {
+  if (!goals.length) {
+    return (
+      <p className="hint goals-empty">אפשר לקבוע יעד חודשי לכל קטגוריה ולראות אם עמדתם בו. <button className="link" onClick={onManage}>לקביעת יעדים</button></p>
+    );
+  }
+  const met = goals.filter((g) => g.values[i] <= g.goal).length;
+  return (
+    <div className="goals">
+      <div className="goals-head">
+        <h2 className="sec">יעדים ב{monthLong(month)}</h2>
+        <span className={`goals-score ${met === goals.length ? 'up' : 'down'}`}>
+          {isCurrent ? `עד כה: ${met} מתוך ${goals.length} בתוך היעד` : met === goals.length ? `עמדתם בכל ${goals.length} היעדים` : `עמדתם ב-${met} מתוך ${goals.length} יעדים`}
+        </span>
+      </div>
+      <ul className="goal-list">
+        {goals.map((g) => {
+          const v = g.values[i];
+          const ratio = g.goal ? v / g.goal : 0;
+          const over = v > g.goal;
+          const near = !over && ratio >= 0.85;
+          return (
+            <li key={g.key} className={over ? 'over' : near ? 'near' : 'ok'}>
+              <div className="goal-top">
+                <span className="unit-name"><i style={{ background: g.color }} />{g.name}{g.parent && <small className="muted"> · {g.parent}</small>}</span>
+                <span className="num goal-amt">{ils(v)} <small>מתוך {ils(g.goal)}</small></span>
+              </div>
+              <div className="goal-bar"><i style={{ width: `${Math.min(100, ratio * 100)}%` }} /></div>
+              <div className="goal-status">
+                {over
+                  ? <span className="down">חריגה של {ils(v - g.goal)}{isCurrent ? ' כבר עכשיו' : ''}</span>
+                  : <span className={near ? 'warn-text' : 'up'}>{isCurrent ? `נשארו ${ils(g.goal - v)} עד סוף החודש` : `עמדתם ביעד · נשארו ${ils(g.goal - v)}`}</span>}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -276,26 +325,89 @@ function MonthUnit({ model, unit, i, month, onEdit }) {
   );
 }
 
-/* ---------- manage groups ---------- */
+/* ---------- ניהול קטגוריות ויעדים ---------- */
 
-function ManageGroups({ model, groups, onSave, names, onRename }) {
-  // שינוי שם: שומרים מיפוי משם המקור ב-RiseUp לשם החדש, ומעדכנים גם את השיוך לקטגוריות עיליות
-  const rename = (display, next) => {
-    next = next.trim();
-    if (!next || next === display) return;
-    const originals = [...(model.origNames[display] || [display])];
-    const nextNames = { ...names };
-    Object.keys(nextNames).forEach((o) => { if (nextNames[o] === display) originals.includes(o) || originals.push(o); });
-    originals.forEach((o) => { if (o === next) delete nextNames[o]; else nextNames[o] = next; });
-    const nextGroups = groups.map((g) => ({ ...g, categories: [...new Set(g.categories.map((c) => (c === display ? next : c)))] }));
-    onRename(nextNames, nextGroups);
-  };
+function BudgetInput({ value, onSave, label }) {
+  return (
+    <span className="budget-input">
+      <input type="number" min="0" step="10" inputMode="numeric" defaultValue={value || ''} key={value || 'none'}
+        placeholder="יעד" aria-label={label}
+        onBlur={(e) => { const v = e.target.value === '' ? null : Math.max(0, +e.target.value); if ((v || null) !== (value || null)) onSave(v); }}
+        onKeyDown={(e) => e.key === 'Enter' && e.target.blur()} />
+      <small>₪ לחודש</small>
+    </span>
+  );
+}
+
+function ManageGroups({ model, groups, onSave, names, budgets, customCategories, onUpdate }) {
   const [name, setName] = useState('');
+  const [newCat, setNewCat] = useState('');
+  const [newCatGroup, setNewCatGroup] = useState('');
+  const [delGroup, setDelGroup] = useState(null);
+  const [delCat, setDelCat] = useState(null);
+  const [mergeTo, setMergeTo] = useState('');
+  const [msg, setMsg] = useState('');
+
   const groupOf = {};
   groups.forEach((g) => g.categories.forEach((c) => { groupOf[c] = g.id; }));
   const stats = Object.fromEntries(model.categories.map((c) => [c.name, c]));
-  const allCats = [...new Set([...model.categories.map((c) => c.name), ...groups.flatMap((g) => g.categories)])];
-  allCats.sort((a, b) => (groupOf[a] ? 1 : 0) - (groupOf[b] ? 1 : 0) || (stats[b]?.total || 0) - (stats[a]?.total || 0));
+  const allCats = [...new Set([...model.categories.map((c) => c.name), ...customCategories, ...groups.flatMap((g) => g.categories)])];
+  allCats.sort((a, b) => (groupOf[a] ? 1 : 0) - (groupOf[b] ? 1 : 0) || (stats[b]?.total || 0) - (stats[a]?.total || 0) || a.localeCompare(b, 'he'));
+
+  const setBudget = (key, v) => {
+    const next = { ...budgets };
+    if (v) next[key] = v; else delete next[key];
+    onUpdate({ budgets: next });
+  };
+
+  // שינוי שם או מיזוג: מיפוי משמות המקור לשם החדש, ועדכון שיוך, יעדים וקטגוריות שהוספתם
+  const renamePatch = (display, next) => {
+    const originals = [...(model.origNames[display] || [display])];
+    if (!originals.includes(display)) originals.push(display);
+    const nextNames = { ...names };
+    Object.keys(nextNames).forEach((o) => { if (nextNames[o] === display && !originals.includes(o)) originals.push(o); });
+    originals.forEach((o) => { if (o === next) delete nextNames[o]; else nextNames[o] = next; });
+    return {
+      categoryNames: nextNames,
+      expenseGroups: groups.map((g) => ({ ...g, categories: [...new Set(g.categories.map((c) => (c === display ? next : c)))] })),
+      budgets: moveBudget(budgets, display, next),
+      customCategories: [...new Set(customCategories.map((c) => (c === display ? next : c)))],
+    };
+  };
+  const rename = (display, next) => {
+    next = next.trim();
+    if (!next || next === display) return;
+    onUpdate(renamePatch(display, next));
+  };
+
+  const addCategory = (e) => {
+    e.preventDefault();
+    const v = newCat.trim();
+    if (!v) return;
+    if (allCats.includes(v)) { setMsg(`הקטגוריה "${v}" כבר קיימת.`); return; }
+    const patch = { customCategories: [...customCategories, v] };
+    if (newCatGroup) patch.expenseGroups = groups.map((g) => (g.id === newCatGroup ? { ...g, categories: [...g.categories, v] } : g));
+    onUpdate(patch);
+    setNewCat(''); setMsg(`נוספה הקטגוריה "${v}". אפשר לבחור אותה בהוספה ידנית ולקבוע לה יעד.`);
+  };
+
+  const deleteCategory = (c) => {
+    const hasTx = !!stats[c];
+    if (hasTx) {
+      if (!mergeTo) { setMsg('בחרו לאיזו קטגוריה להעביר את העסקאות.'); return; }
+      onUpdate(renamePatch(c, mergeTo));
+      setMsg(`"${c}" נמחקה, והעסקאות שלה עברו ל"${mergeTo}".`);
+    } else {
+      const nextBudgets = { ...budgets }; delete nextBudgets['c:' + c];
+      onUpdate({
+        customCategories: customCategories.filter((x) => x !== c),
+        expenseGroups: groups.map((g) => ({ ...g, categories: g.categories.filter((x) => x !== c) })),
+        budgets: nextBudgets,
+      });
+      setMsg(`"${c}" נמחקה.`);
+    }
+    setDelCat(null); setMergeTo('');
+  };
 
   const addGroup = (e) => {
     e.preventDefault();
@@ -308,20 +420,35 @@ function ManageGroups({ model, groups, onSave, names, onRename }) {
     ...g, categories: g.id === gid ? [...g.categories.filter((c) => c !== cat), cat] : g.categories.filter((c) => c !== cat),
   })));
   const renameGroup = (gid, v) => v.trim() && onSave(groups.map((g) => (g.id === gid ? { ...g, name: v.trim() } : g)));
-  const remove = (g) => confirm(`למחוק את "${g.name}"? הקטגוריות שבה יחזרו להיות בלי קבוצה.`) && onSave(groups.filter((x) => x.id !== g.id));
+  const removeGroup = (g) => {
+    const nextBudgets = { ...budgets }; delete nextBudgets['g:' + g.id];
+    onUpdate({ expenseGroups: groups.filter((x) => x.id !== g.id), budgets: nextBudgets });
+    setDelGroup(null);
+  };
+
+  const totalGoals = groups.reduce((t, g) => t + (+budgets['g:' + g.id] || 0), 0)
+    + allCats.filter((c) => !groupOf[c]).reduce((t, c) => t + (+budgets['c:' + c] || 0), 0);
 
   return (
     <div className="manage">
       <div className="panel">
-        <h2>הקטגוריות העיליות שלך</h2>
-        <p className="muted">קטגוריה עילית מאגדת כמה קטגוריות מ-RiseUp, למשל "אוכל" שכוללת סופר, מסעדות ומשלוחים.</p>
+        <h2>קטגוריות עיליות</h2>
+        <p className="muted">קטגוריה עילית מאגדת כמה קטגוריות, למשל "אוכל" שכוללת סופר, מסעדות ומשלוחים. אפשר לקבוע יעד חודשי לכל אחת.</p>
         <ul className="group-list">
           {groups.map((g, i) => (
             <li key={g.id}>
               <i style={{ background: PALETTE[i % PALETTE.length] }} />
               <input defaultValue={g.name} onBlur={(e) => renameGroup(g.id, e.target.value)} aria-label="שם הקטגוריה העילית" />
-              <span className="muted">{g.categories.length} קטגוריות</span>
-              <button className="icon-btn" onClick={() => remove(g)} aria-label={`מחיקת ${g.name}`}>✕</button>
+              <BudgetInput value={budgets['g:' + g.id]} onSave={(v) => setBudget('g:' + g.id, v)} label={`יעד חודשי ל${g.name}`} />
+              {delGroup === g.id ? (
+                <span className="inline-confirm">
+                  <button className="btn ghost danger small" onClick={() => removeGroup(g)}>כן, למחוק</button>
+                  <button className="link" onClick={() => setDelGroup(null)}>ביטול</button>
+                </span>
+              ) : (
+                <button className="link danger-link" onClick={() => setDelGroup(g.id)}>מחיקה</button>
+              )}
+              <span className="muted group-count">{g.categories.length} קטגוריות{delGroup === g.id ? ' — הן יחזרו להיות בלי קבוצה' : ''}</span>
             </li>
           ))}
         </ul>
@@ -329,36 +456,62 @@ function ManageGroups({ model, groups, onSave, names, onRename }) {
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="שם, למשל: אוכל" />
           <button className="btn primary">הוספה</button>
         </form>
+        {totalGoals > 0 && <p className="hint">סך היעדים החודשיים: <strong>{ils(totalGoals)}</strong></p>}
       </div>
 
       <div className="panel">
-        <h2>הקטגוריות מ-RiseUp</h2>
-        <p className="muted">לחצו על שם כדי לשנות אותו. שני שמות זהים יתאחדו לקטגוריה אחת.</p>
-        <div className="table-wrap">
-          <table>
-            <thead><tr><th>שם הקטגוריה (אפשר לשנות)</th><th>סה״כ בטווח</th><th>קטגוריה עילית</th></tr></thead>
-            <tbody>
-              {allCats.map((c) => (
-                <tr key={c}>
-                  <td>
-                    <input className="cat-name" defaultValue={c} key={c} aria-label={`שם לקטגוריה ${c}`}
-                      onBlur={(e) => rename(c, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.target.blur()} />
-                    {(model.origNames[c] || []).some((o) => o !== c) && (
-                      <small className="orig">ב-RiseUp: {(model.origNames[c] || []).join(', ')}</small>
-                    )}
-                  </td>
-                  <td className="num muted">{stats[c] ? ils(stats[c].total) : '—'}</td>
-                  <td>
-                    <select value={groupOf[c] || ''} onChange={(e) => assign(c, e.target.value)} aria-label={`קטגוריה עילית עבור ${c}`}>
-                      <option value="">בלי קבוצה</option>
-                      {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-                    </select>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <h2>קטגוריות</h2>
+        <p className="muted">משנים שם בלחיצה עליו. יעד לקטגוריה הוא בנוסף ליעד של הקטגוריה העילית, למשל "וולט" בתוך "אוכל".</p>
+        <form className="add-cat" onSubmit={addCategory}>
+          <input value={newCat} onChange={(e) => { setNewCat(e.target.value); setMsg(''); }} placeholder="קטגוריה חדשה, למשל: גן ילדים" aria-label="שם קטגוריה חדשה" />
+          <select value={newCatGroup} onChange={(e) => setNewCatGroup(e.target.value)} aria-label="קטגוריה עילית לקטגוריה החדשה">
+            <option value="">בלי קבוצה</option>
+            {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+          </select>
+          <button className="btn primary">הוספת קטגוריה</button>
+        </form>
+        {msg && <p className="hint">{msg}</p>}
+        <ul className="cat-manage">
+          {allCats.map((c) => {
+            const orig = (model.origNames[c] || []).filter((o) => o !== c);
+            const isCustom = customCategories.includes(c) && !stats[c];
+            return (
+              <li key={c}>
+                <div className="cm-name">
+                  <input className="cat-name" defaultValue={c} key={c} aria-label={`שם לקטגוריה ${c}`}
+                    onBlur={(e) => rename(c, e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.target.blur()} />
+                  <small className="orig">
+                    {stats[c] ? `${ils(stats[c].total)} בטווח` : isCustom ? 'נוספה ידנית · עוד אין עסקאות' : 'אין עסקאות בטווח'}
+                    {orig.length > 0 && ` · ב-RiseUp: ${orig.join(', ')}`}
+                  </small>
+                </div>
+                <select value={groupOf[c] || ''} onChange={(e) => assign(c, e.target.value)} aria-label={`קטגוריה עילית עבור ${c}`}>
+                  <option value="">בלי קבוצה</option>
+                  {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+                </select>
+                <BudgetInput value={budgets['c:' + c]} onSave={(v) => setBudget('c:' + c, v)} label={`יעד חודשי ל${c}`} />
+                {delCat === c ? (
+                  <div className="cm-delete">
+                    {stats[c] ? (
+                      <>
+                        <span>יש בה עסקאות. להעביר אותן ל:</span>
+                        <select value={mergeTo} onChange={(e) => setMergeTo(e.target.value)} aria-label="קטגוריה שאליה יעברו העסקאות">
+                          <option value="">בחירה…</option>
+                          {allCats.filter((x) => x !== c).map((x) => <option key={x} value={x}>{x}</option>)}
+                        </select>
+                      </>
+                    ) : <span>למחוק את הקטגוריה?</span>}
+                    <button className="btn ghost danger small" onClick={() => deleteCategory(c)}>{stats[c] ? 'להעביר ולמחוק' : 'כן, למחוק'}</button>
+                    <button className="link" onClick={() => { setDelCat(null); setMergeTo(''); }}>ביטול</button>
+                  </div>
+                ) : (
+                  <button className="link danger-link cm-del-btn" onClick={() => { setDelCat(c); setMergeTo(''); setMsg(''); }}>מחיקה</button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <p className="footnote">מחיקה ושינוי שם קורים רק באתר. ב-RiseUp עצמו שום דבר לא משתנה.</p>
       </div>
     </div>
   );
@@ -366,13 +519,13 @@ function ManageGroups({ model, groups, onSave, names, onRename }) {
 
 /* ---------- manual transactions ---------- */
 
-function ManualForm({ initial, model, defaultDate, onClose, api }) {
+function ManualForm({ initial, model, customCategories = [], defaultDate, onClose, api }) {
   const [f, setF] = useState(() => initial
     ? { income: initial.income, date: initial.date, amount: initial.amount, business: initial.business, category: initial.category, newCat: '' }
     : { income: false, date: defaultDate, amount: '', business: '', category: '', newCat: '' });
   const [err, setErr] = useState('');
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
-  const cats = f.income ? model.incomeList.map((u) => u.name) : model.categories.map((c) => c.name);
+  const cats = f.income ? model.incomeList.map((u) => u.name) : [...new Set([...model.categories.map((c) => c.name), ...customCategories])];
   const isNew = f.category === '__new';
 
   const submit = async (e) => {
