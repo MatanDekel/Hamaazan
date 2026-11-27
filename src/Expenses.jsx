@@ -28,7 +28,7 @@ export default function Expenses({ exp, model, api, groups, onSaveGroups, recurr
 
       <LoadState exp={exp} model={model} />
       {model && mode === 'month' && <MonthView model={model} sel={sel} setSel={setSel} onManage={() => setMode('manage')} onEdit={setEditing}
-        recurring={recurring || []} overrides={budgetOverrides} noCarry={noCarry}
+        recurring={recurring || []} overrides={budgetOverrides} noCarry={noCarry} groups={groups}
         onExpect={(month, key, v) => onUpdate({ budgetOverrides: setOverride(budgetOverrides, month, key, v) })} />}
       {editing && model && (
         <ManualForm initial={editing === 'new' ? null : editing} model={model} customCategories={customCategories} groups={groups} onUpdate={onUpdate}
@@ -36,7 +36,8 @@ export default function Expenses({ exp, model, api, groups, onSaveGroups, recurr
           onClose={() => setEditing(null)} api={api} />
       )}
       {model && mode === 'manage' && <ManageGroups model={model} groups={groups} onSave={onSaveGroups} names={categoryNames} budgets={budgets} overrides={budgetOverrides} customCategories={customCategories} noCarry={noCarry} onUpdate={onUpdate} />}
-      {mode === 'month' && <Recurring items={recurring} onSave={onSaveRecurring} />}
+      {mode === 'month' && <Recurring items={recurring} onSave={onSaveRecurring} groups={groups}
+        categories={model ? [...new Set([...model.categories.map((c) => c.name), ...customCategories])] : customCategories} />}
     </section>
   );
 }
@@ -90,18 +91,19 @@ function futureMonths(current, n = 12) {
   });
 }
 
-function MonthView({ model, sel, setSel, onManage, onEdit, recurring, overrides, noCarry, onExpect }) {
+function MonthView({ model, sel, setSel, onManage, onEdit, recurring, overrides, noCarry, groups = [], onExpect }) {
   const current = model.months[model.months.length - 1];
   const allMonths = [...model.months, ...futureMonths(current)];
   const month = sel && allMonths.includes(sel) ? sel : current; // ברירת מחדל: החודש הנוכחי
-  const plan = monthPlan(model, month, overrides, noCarry);
+  const due = dueInMonth(recurring, month);
+  const plan = monthPlan(model, month, overrides, noCarry, due, groups);
   const i = model.months.indexOf(month);
   const isFuture = plan.future;
   const isCurrent = month === current;
   const total = isFuture ? plan.goal : plan.spent;
   const earned = i >= 0 ? model.income[i] : 0;
-  const due = dueInMonth(recurring, month);
   const dueTotal = due.reduce((t, d) => t + d.amount, 0);
+  const dueLoose = due.filter((d) => !d.category).reduce((t, d) => t + d.amount, 0); // לא משויכות — לא בתוך הצפוי
   const scored = plan.units.filter((x) => x.goal != null && x.spent > 0 || x.goal != null && !isFuture);
   const met = scored.filter((x) => x.spent <= x.goal).length;
   const rows = plan.units.filter((x) => x.spent > 0 || x.goal != null || x.prev > 0)
@@ -115,9 +117,9 @@ function MonthView({ model, sel, setSel, onManage, onEdit, recurring, overrides,
       <dl className="month-summary">
         {isFuture ? (
           <>
-            <div><dt>צפוי לצאת</dt><dd>{ils(plan.goal)}</dd></div>
+            <div><dt>צפוי לצאת</dt><dd>{ils(plan.goal)}</dd>{dueTotal > dueLoose && <small className="muted">כולל {ils(dueTotal - dueLoose)} הוצאות עתידיות</small>}</div>
             <div><dt>הוצאות עתידיות ב{monthLong(month)}</dt><dd>{ils(dueTotal)}</dd></div>
-            <div><dt>הערכה לכל החודש</dt><dd>{ils(plan.goal + dueTotal)}</dd></div>
+            <div><dt>הערכה לכל החודש</dt><dd>{ils(plan.goal + dueLoose)}</dd></div>
           </>
         ) : (
           <>
@@ -169,7 +171,7 @@ function MonthView({ model, sel, setSel, onManage, onEdit, recurring, overrides,
             <ul className="tx-list future-list">
               {due.map((d) => (
                 <li key={d.id + d.due}>
-                  <span className="tx-biz"><span>{d.name}{d.source === 'insurance' && <span className="tag">ביטוח</span>}</span><small>{dateFmt(d.due)}{d.note ? ` · ${d.note}` : ''}</small></span>
+                  <span className="tx-biz"><span>{d.name}{d.source === 'insurance' && <span className="tag">ביטוח</span>}</span><small>{dateFmt(d.due)}{d.category ? ` · בתוך "${d.category}"` : ' · לא משויכת לקטגוריה'}{d.note ? ` · ${d.note}` : ''}</small></span>
                   <span className="num">{ils(d.amount)}</span>
                 </li>
               ))}
@@ -236,7 +238,8 @@ function ExpectRow({ c, single, month, mode, total, model, onExpect }) {
   const commit = () => {
     if (val === '') { if (c.isManual) onExpect(month, c.key, null); return; }
     const v = Math.max(0, Math.round(+val));
-    if (v !== c.goal) onExpect(month, c.key, v);
+    // מה שנשמר הוא הצפוי בלי ההוצאות העתידיות, שנוספות לבד
+    if (v !== c.goal) onExpect(month, c.key, Math.max(0, v - (c.due || 0)));
   };
   const amount = mode === 'future' ? c.goal || 0 : c.spent;
   const over = mode !== 'future' && c.goal != null && c.spent > c.goal;
@@ -261,6 +264,9 @@ function ExpectRow({ c, single, month, mode, total, model, onExpect }) {
         </label>
         {c.isManual && <button className="link er-reset" onClick={() => onExpect(month, c.key, null)} title="חזרה לסכום של החודש הקודם">איפוס</button>}
       </div>
+      {c.due > 0 && (
+        <p className="er-due">כולל {ils(c.due)} הוצאה עתידית: {c.dues.map((d) => d.name).join(', ')}</p>
+      )}
       {mode !== 'future' && c.goal != null && (
         <div className="goal-bar"><i className={over ? 'over' : ''} style={{ width: `${Math.min(100, (c.spent / (c.goal || 1)) * 100)}%` }} /></div>
       )}

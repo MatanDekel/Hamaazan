@@ -152,17 +152,30 @@ export function projectTotal(model, month, noCarry) {
   לחודש עתידי, "החודש שלפניו" הוא החודש הנוכחי — או החודש המלא האחרון אם יצא בו יותר.
   קטגוריה עילית: סכום תתי-הקטגוריות.
 */
-export function monthPlan(model, month, overrides = {}, noCarry = DEFAULT_NO_CARRY) {
+export function monthPlan(model, month, overrides = {}, noCarry = DEFAULT_NO_CARRY, dueItems = [], groups = []) {
   const { months } = model;
   const cur = months.length - 1, lastFull = months.length - 2;
   const idx = months.indexOf(month);
   const future = idx === -1 && month > months[cur];
   const manual = overrides[month] || {};
+  // הוצאות עתידיות ששויכו לקטגוריה נכנסות לצפוי של אותה קטגוריה בחודש שבו הן יורדות
+  const dueBy = {};
+  if (future || idx === cur) dueItems.filter((d) => d.category).forEach((d) => { (dueBy[d.category] ||= []).push(d); });
   const prevIndex = (values) => {
     if (future) return (values[cur] || 0) >= (values[lastFull] || 0) ? cur : lastFull;
     return idx > 0 ? idx - 1 : -1;
   };
-  const units = model.list.map((u) => {
+  // קטגוריה שיש לה הוצאה עתידית אבל אין לה עדיין עסקאות
+  const zero = model.months.map(() => 0);
+  const known = new Set(model.list.flatMap((u) => (u.cats && u.cats.length ? u.cats.map((c) => c.name) : [u.name])));
+  const list = model.list.map((u) => ({ ...u }));
+  Object.keys(dueBy).filter((c) => !known.has(c)).forEach((c) => {
+    const g = groups.find((x) => x.categories.includes(c));
+    const gu = g && list.find((u) => u.key === 'g:' + g.id);
+    if (gu) gu.cats = [...(gu.cats || []), { name: c, values: zero }];
+    else list.push({ key: 'c:' + c, name: c, values: zero, cats: [{ name: c, values: zero }], color: '#cdb39b' });
+  });
+  const units = list.map((u) => {
     const raw = u.cats && u.cats.length ? u.cats : [{ name: u.name, values: u.values }];
     const cats = raw.map((c) => {
       const key = 'c:' + c.name;
@@ -170,9 +183,12 @@ export function monthPlan(model, month, overrides = {}, noCarry = DEFAULT_NO_CAR
       const pi = prevIndex(c.values);
       const prev = pi >= 0 ? Math.round(c.values[pi] || 0) : null;
       const isManual = manual[key] != null;
-      const goal = isManual ? +manual[key] : carry && prev ? prev : null;
+      const base = isManual ? +manual[key] : carry && prev ? prev : null;
+      const dues = dueBy[c.name] || [];
+      const due = dues.reduce((t, d) => t + (+d.amount || 0), 0);
+      const goal = base == null && !due ? null : (base || 0) + due;
       const spent = idx >= 0 ? c.values[idx] || 0 : 0;
-      return { name: c.name, key, carry, prev, prevMonth: pi >= 0 ? months[pi] : null, goal, isManual, spent };
+      return { name: c.name, key, carry, prev, prevMonth: pi >= 0 ? months[pi] : null, goal, base, due, dues, isManual, spent };
     });
     const withGoal = cats.filter((c) => c.goal != null);
     const goal = withGoal.length ? withGoal.reduce((t, c) => t + c.goal, 0) : null;

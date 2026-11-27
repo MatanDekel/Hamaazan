@@ -706,3 +706,6 @@ body::before { background: color-mix(in srgb, #ffffff 88%, transparent); }
 .sbar-pair .b-in .bar-val { color: var(--up); }
 .sbar-pair .b-out .bar-val { color: var(--down); }
 .sbar-col.partial .bar-val { opacity: .7; }
+.er-due { margin: .3rem 0 0; font-size: .78rem; color: var(--accent); font-weight: 600; }
+.rec-cat select { margin-top: .35rem; padding: .25rem .45rem; font-size: .82rem; width: auto; max-width: 100%; }
+.month-summary small { display: block; font-size: .75rem; margin-top: .15rem; }

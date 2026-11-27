@@ -25,6 +25,7 @@ export function syncRecurring(insList, recurring = []) {
   const fromIns = insList.filter((p) => p.renews && p.period === 'year').map((p) => ({
     id: `ins-${p.id}`, source: 'insurance', name: `${p.type} — ${p.company}${p.insured && p.insured !== 'כולנו' ? ` (${p.insured})` : ''}`,
     amount: +p.premium || 0, every: 12, date: p.to || p.from || todayISO(), note: 'חידוש ביטוח',
+    category: recurring.find((r) => r.id === `ins-${p.id}`)?.category || '',
   }));
   return [...keep.filter((r) => !fromIns.some((x) => x.id === r.id)), ...fromIns];
 }

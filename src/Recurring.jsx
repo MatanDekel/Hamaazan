@@ -48,7 +48,23 @@ function whenText(s) {
   return `בעוד ${Math.round(n / 30.4)} חודשים`;
 }
 
-export default function Recurring({ items = [], onSave }) {
+// בחירת קטגוריה, מקובצת לפי קטגוריות עיליות
+export function CategorySelect({ value, onChange, categories = [], groups = [], label = 'קטגוריה', emptyText = 'בלי קטגוריה' }) {
+  const loose = categories.filter((c) => !groups.some((g) => g.categories.includes(c))).sort((a, b) => a.localeCompare(b, 'he'));
+  return (
+    <select value={value || ''} onChange={(e) => onChange(e.target.value)} aria-label={label}>
+      <option value="">{emptyText}</option>
+      {groups.filter((g) => g.categories.some((c) => categories.includes(c))).map((g) => (
+        <optgroup key={g.id} label={g.name}>
+          {g.categories.filter((c) => categories.includes(c)).sort((a, b) => a.localeCompare(b, 'he')).map((c) => <option key={c} value={c}>{c}</option>)}
+        </optgroup>
+      ))}
+      {loose.length > 0 && <optgroup label="בלי קטגוריה עילית">{loose.map((c) => <option key={c} value={c}>{c}</option>)}</optgroup>}
+    </select>
+  );
+}
+
+export default function Recurring({ items = [], onSave, categories = [], groups = [] }) {
   const [editing, setEditing] = useState(null); // null | 'new' | item
   const today = todayISO();
   const rows = items.map((it) => ({ ...it, next: nextDue(it, today), monthly: it.amount / it.every }))
@@ -108,7 +124,7 @@ export default function Recurring({ items = [], onSave }) {
                   {g.items.map((u) => (
                     <li key={u.id + u.due}>
                       <span className="rec-main"><span className="rec-name">{u.name}</span>
-                        <span className="rec-meta">{dateFmt(u.due)} · {whenText(u.due)}{u.note ? ` · ${u.note}` : ''}</span></span>
+                        <span className="rec-meta">{dateFmt(u.due)} · {whenText(u.due)}{u.category ? ` · ${u.category}` : ''}{u.note ? ` · ${u.note}` : ''}</span></span>
                       <span className="num rec-amt-lg">{ils(u.amount)}</span>
                     </li>
                   ))}
@@ -127,6 +143,10 @@ export default function Recurring({ items = [], onSave }) {
                   <div className="rec-main">
                     <span className="rec-name">{r.name}</span>
                     <span className="rec-meta">{intervalLabel(r.every)}{r.note ? ` · ${r.note}` : ''}</span>
+                    <span className="rec-cat">
+                      <CategorySelect value={r.category} categories={categories} groups={groups} label={`קטגוריה ל${r.name}`} emptyText="לשייך לקטגוריה…"
+                        onChange={(v) => onSave(items.map((x) => (x.id === r.id ? { ...x, category: v } : x)))} />
+                    </span>
                   </div>
                   <div className="rec-when"><span>{dateFmt(r.next)}</span><small className="muted">{whenText(r.next)}</small></div>
                   <div className="rec-money"><span className="num">{ils(r.amount)}</span></div>
@@ -147,15 +167,15 @@ export default function Recurring({ items = [], onSave }) {
         </>
       )}
 
-      {editing && <RecurringForm initial={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSave={save} />}
+      {editing && <RecurringForm initial={editing === 'new' ? null : editing} categories={categories} groups={groups} onClose={() => setEditing(null)} onSave={save} />}
     </section>
   );
 }
 
-function RecurringForm({ initial, onClose, onSave }) {
+function RecurringForm({ initial, categories = [], groups = [], onClose, onSave }) {
   const [f, setF] = useState(() => initial
     ? { ...initial, date: nextDue(initial), custom: !INTERVALS.some(([k]) => k === initial.every) }
-    : { name: '', amount: '', every: 12, date: todayISO(), note: '', custom: false });
+    : { name: '', amount: '', every: 12, date: todayISO(), note: '', category: '', custom: false });
   const [err, setErr] = useState('');
   const set = (k) => (e) => setF((s) => ({ ...s, [k]: e.target.value }));
 
@@ -167,7 +187,7 @@ function RecurringForm({ initial, onClose, onSave }) {
     if (!(every >= 1 && every <= 120)) return setErr('התדירות צריכה להיות בין חודש ל-120 חודשים.');
     if (!f.date) return setErr('בחרו את תאריך התשלום הבא.');
     try {
-      await onSave({ ...(initial?.id ? { id: initial.id } : {}), name: f.name.trim(), amount: +f.amount, every, date: f.date, note: f.note.trim() });
+      await onSave({ ...(initial?.id ? { id: initial.id } : {}), name: f.name.trim(), amount: +f.amount, every, date: f.date, note: f.note.trim(), category: f.category || '' });
       onClose();
     } catch (ex) { setErr('השמירה נכשלה: ' + ex.message); }
   };
@@ -187,6 +207,10 @@ function RecurringForm({ initial, onClose, onSave }) {
         </label>
         {f.custom && <label>כל כמה חודשים<input type="number" min="1" max="120" value={f.every} onChange={set('every')} /></label>}
         <label>התשלום הבא<DateInput value={f.date} onChange={set('date')} /></label>
+        <label className="full">קטגוריה
+          <CategorySelect value={f.category} categories={categories} groups={groups} onChange={(v) => setF((x) => ({ ...x, category: v }))} />
+          <small className="muted" style={{ fontWeight: 400 }}>בחודש שבו ההוצאה יורדת, היא תתווסף ל"צפוי לצאת" של הקטגוריה</small>
+        </label>
         <label className="full">הערה<input value={f.note} onChange={set('note')} placeholder="לא חובה" /></label>
         {err && <p className="err full">{err}</p>}
         <div className="form-actions full">
