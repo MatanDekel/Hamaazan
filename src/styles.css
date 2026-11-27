@@ -606,3 +606,21 @@ body::before { background: color-mix(in srgb, #ffffff 88%, transparent); }
   .group-list .group-count { grid-row: 3; }
   .group-list .sub-goals { grid-row: 4; }
 }
+.gh-dot.none { color: var(--ink-3); background: none; }
+.goals-note { margin: -.3rem 0 .6rem; font-size: .82rem; color: var(--ink-3); }
+.goal-status { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; }
+.goal-src { font-size: .75rem; font-weight: 600; color: var(--ink-3); }
+.goal-src.manual { color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: .05rem .5rem; }
+.goal-change { margin-inline-start: auto; font-size: .82rem; }
+.goal-edit { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; margin-inline-start: auto; }
+.goal-edit input { width: 6.5rem; padding: .3rem .5rem; }
+.goal-list li.future { padding-bottom: .6rem; }
+.goal-toggle { display: inline-flex; align-items: center; gap: .45rem; cursor: pointer; font-size: .88rem; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.goal-toggle input { width: 1.1rem; height: 1.1rem; accent-color: var(--accent); }
+.goal-toggle span { display: flex; flex-direction: column; line-height: 1.2; }
+.goal-toggle small { font-weight: 400; color: var(--ink-3); font-size: .75rem; }
+.goal-toggle.on { color: var(--accent); }
+@media (max-width: 640px) {
+  .cat-manage .goal-toggle { grid-column: 2; grid-row: 2; }
+  .group-list li > .goal-toggle { grid-row: 2; grid-column: 2 / -1; }
+}

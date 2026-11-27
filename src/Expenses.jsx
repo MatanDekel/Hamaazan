@@ -6,9 +6,9 @@ import Recurring, { dueInMonth } from './Recurring';
 import { Modal, DateInput } from './ui';
 import { usePlans, BulkAssign } from './Plans';
 import { todayISO } from './constants';
-import { goalRows, moveBudget } from './goals';
+import { goalRows, goalsForMonth, autoGoal, setOverride, moveBudget, moveOverrides } from './goals';
 
-export default function Expenses({ exp, model, api, groups, onSaveGroups, recurring, onSaveRecurring, categoryNames, budgets = {}, customCategories = [], onUpdate }) {
+export default function Expenses({ exp, model, api, groups, onSaveGroups, recurring, onSaveRecurring, categoryNames, budgets = {}, budgetOverrides = {}, customCategories = [], onUpdate }) {
   const [mode, setMode] = useState('month');
   const [sel, setSel] = useState(null);
   const [editing, setEditing] = useState(null); // null | 'new' | עסקה ידנית
@@ -27,13 +27,14 @@ export default function Expenses({ exp, model, api, groups, onSaveGroups, recurr
       </div>
 
       <LoadState exp={exp} model={model} />
-      {model && mode === 'month' && <MonthView model={model} sel={sel} setSel={setSel} onManage={() => setMode('manage')} onEdit={setEditing} recurring={recurring || []} goals={goalRows(model, budgets, groups)} />}
+      {model && mode === 'month' && <MonthView model={model} sel={sel} setSel={setSel} onManage={() => setMode('manage')} onEdit={setEditing} recurring={recurring || []} goalRows={goalRows(model, budgets, groups)} overrides={budgetOverrides}
+        onSetOverride={(month, key, v) => onUpdate({ budgetOverrides: setOverride(budgetOverrides, month, key, v) })} />}
       {editing && model && (
         <ManualForm initial={editing === 'new' ? null : editing} model={model} customCategories={customCategories}
           defaultDate={sel && sel !== model.months[model.months.length - 1] ? `${sel}-15` : todayISO()}
           onClose={() => setEditing(null)} api={api} />
       )}
-      {model && mode === 'manage' && <ManageGroups model={model} groups={groups} onSave={onSaveGroups} names={categoryNames} budgets={budgets} customCategories={customCategories} onUpdate={onUpdate} />}
+      {model && mode === 'manage' && <ManageGroups model={model} groups={groups} onSave={onSaveGroups} names={categoryNames} budgets={budgets} overrides={budgetOverrides} customCategories={customCategories} onUpdate={onUpdate} />}
       {mode === 'month' && <Recurring items={recurring} onSave={onSaveRecurring} />}
     </section>
   );
@@ -87,21 +88,22 @@ function futureMonths(current, n = 12) {
   });
 }
 
-function MonthView({ model, sel, setSel, onManage, onEdit, recurring, goals }) {
+function MonthView({ model, sel, setSel, onManage, onEdit, recurring, goalRows: rows, overrides, onSetOverride }) {
+  const goalsFor = (m) => goalsForMonth(rows, model, overrides, m);
   const current = model.months[model.months.length - 1];
   const allMonths = [...model.months, ...futureMonths(current)];
   if (sel && sel > current) {
     return (
       <>
         <MonthPicker months={allMonths} current={current} month={sel} onChange={setSel} />
-        <FutureMonth model={model} month={sel} recurring={recurring} goals={goals} />
+        <FutureMonth model={model} month={sel} recurring={recurring} goals={goalsFor(sel)} onManage={onManage} onSetOverride={onSetOverride} />
       </>
     );
   }
-  return <PastMonth model={model} sel={sel} setSel={setSel} onManage={onManage} onEdit={onEdit} allMonths={allMonths} current={current} goals={goals} />;
+  return <PastMonth model={model} sel={sel} setSel={setSel} onManage={onManage} onEdit={onEdit} allMonths={allMonths} current={current} goalsFor={goalsFor} onSetOverride={onSetOverride} />;
 }
 
-function FutureMonth({ model, month, recurring, goals }) {
+function FutureMonth({ model, month, recurring, goals, onManage, onSetOverride }) {
   const due = dueInMonth(recurring, month);
   const dueTotal = due.reduce((t, d) => t + d.amount, 0);
   const avg = fullAvg(model.total);
@@ -113,9 +115,7 @@ function FutureMonth({ model, month, recurring, goals }) {
         <div><dt>הערכה לכל החודש</dt><dd>{ils(avg + dueTotal)}</dd></div>
       </dl>
       <p className="hint">זה חודש עתידי, אז עוד אין בו עסקאות. ההערכה היא הממוצע החודשי שלכם ועוד ההוצאות העתידיות שנופלות בחודש הזה.</p>
-      {goals.length > 0 && (
-        <p className="hint">סך היעדים החודשיים שלכם: {ils(goals.filter((g) => g.isGroup || !g.parent).reduce((t, g) => t + g.goal, 0))}.</p>
-      )}
+      <MonthGoals goals={goals} month={month} mode="future" onManage={onManage} onSetOverride={onSetOverride} />
       <h2 className="sec">מה מגיע ב{monthLong(month)}</h2>
       {due.length ? (
         <ul className="tx-list future-list">
@@ -131,7 +131,7 @@ function FutureMonth({ model, month, recurring, goals }) {
   );
 }
 
-function PastMonth({ model, sel, setSel, onManage, onEdit, allMonths, current, goals }) {
+function PastMonth({ model, sel, setSel, onManage, onEdit, allMonths, current, goalsFor, onSetOverride }) {
   const { months, list, total, income } = model;
   const month = sel && months.includes(sel) ? sel : months[months.length - 2];
   const i = months.indexOf(month);
@@ -143,6 +143,7 @@ function PastMonth({ model, sel, setSel, onManage, onEdit, allMonths, current, g
   const rows = list.filter((u) => u.values[i] > 0).sort((a, b) => b.values[i] - a.values[i]);
   const ungrouped = list.filter((u) => !u.group).length;
   const isCurrent = i === months.length - 1;
+  const goals = goalsFor(month);
 
   return (
     <>
@@ -162,7 +163,7 @@ function PastMonth({ model, sel, setSel, onManage, onEdit, allMonths, current, g
         <p className="hint">{ungrouped} קטגוריות עוד לא משויכות לקטגוריה עילית. <button className="link" onClick={onManage}>לשיוך</button></p>
       )}
 
-      <MonthGoals goals={goals} i={i} month={month} isCurrent={isCurrent} onManage={onManage} />
+      <MonthGoals goals={goals} month={month} mode={isCurrent ? 'current' : 'past'} onManage={onManage} onSetOverride={onSetOverride} />
 
       <h2 className="sec">לאן הלך הכסף ב{monthLong(month)}</h2>
       {!rows.length && <p className="muted">אין הוצאות בחודש הזה.</p>}
@@ -194,38 +195,66 @@ function PastMonth({ model, sel, setSel, onManage, onEdit, allMonths, current, g
 
 /* ---------- יעדים בחודש ---------- */
 
-function MonthGoals({ goals, i, month, isCurrent, onManage }) {
+function MonthGoals({ goals, month, mode, onManage, onSetOverride }) {
+  const [edit, setEdit] = useState(null);
+  const [val, setVal] = useState('');
   if (!goals.length) {
     return (
-      <p className="hint goals-empty">אפשר לקבוע יעד חודשי לכל קטגוריה ולראות אם עמדתם בו. <button className="link" onClick={onManage}>לקביעת יעדים</button></p>
+      <p className="hint goals-empty">אפשר לעקוב אחרי יעד חודשי לכל קטגוריה. היעד מתעדכן לבד לפי 3 החודשים הקודמים. <button className="link" onClick={onManage}>לבחירת יעדים</button></p>
     );
   }
-  const met = goals.filter((g) => g.values[i] <= g.goal).length;
+  const future = mode === 'future';
+  const scored = goals.filter((g) => g.goal != null);
+  const met = scored.filter((g) => g.value <= g.goal).length;
+  const totalTop = goals.filter((g) => !g.nested && g.goal != null).reduce((t, g) => t + g.goal, 0);
+  const save = (g) => { const v = val === '' ? null : Math.max(0, Math.round(+val)); onSetOverride(month, g.key, v); setEdit(null); };
+
   return (
     <div className="goals">
       <div className="goals-head">
         <h2 className="sec">יעדים ב{monthLong(month)}</h2>
-        <span className={`goals-score ${met === goals.length ? 'up' : 'down'}`}>
-          {isCurrent ? `עד כה: ${met} מתוך ${goals.length} בתוך היעד` : met === goals.length ? `עמדתם בכל ${goals.length} היעדים` : `עמדתם ב-${met} מתוך ${goals.length} יעדים`}
-        </span>
+        {future ? <span className="goals-score">סך היעדים: {ils(totalTop)}</span> : scored.length > 0 && (
+          <span className={`goals-score ${met === scored.length ? 'up' : 'down'}`}>
+            {mode === 'current' ? `עד כה: ${met} מתוך ${scored.length} בתוך היעד` : met === scored.length ? `עמדתם בכל ${scored.length} היעדים` : `עמדתם ב-${met} מתוך ${scored.length} יעדים`}
+          </span>
+        )}
       </div>
+      <p className="goals-note">היעד של כל חודש הוא ממוצע ההוצאה ב-3 החודשים שלפניו. אפשר לשנות יעד לחודש מסוים בלחיצה על "שינוי".</p>
       <ul className="goal-list">
         {goals.map((g) => {
-          const v = g.values[i];
-          const ratio = g.goal ? v / g.goal : 0;
-          const over = v > g.goal;
-          const near = !over && ratio >= 0.85;
+          const v = g.value;
+          const has = g.goal != null;
+          const ratio = has && g.goal ? v / g.goal : 0;
+          const over = has && v > g.goal;
+          const near = has && !over && ratio >= 0.85;
           return (
-            <li key={g.key} className={`${over ? 'over' : near ? 'near' : 'ok'}${g.nested ? ' nested' : ''}`}>
+            <li key={g.key} className={`${future ? 'future' : over ? 'over' : near ? 'near' : 'ok'}${g.nested ? ' nested' : ''}`}>
               <div className="goal-top">
                 <span className="unit-name">{g.nested ? <span className="sub-mark" aria-hidden="true">↳</span> : <i style={{ background: g.color }} />}{g.name}{g.parent && !g.nested && <small className="muted"> · {g.parent}</small>}</span>
-                <span className="num goal-amt">{ils(v)} <small>מתוך {ils(g.goal)}</small></span>
+                <span className="num goal-amt">
+                  {future ? (has ? ils(g.goal) : '—') : <>{ils(v)} <small>{has ? `מתוך ${ils(g.goal)}` : ''}</small></>}
+                </span>
               </div>
-              <div className="goal-bar"><i style={{ width: `${Math.min(100, ratio * 100)}%` }} /></div>
+              {!future && has && <div className="goal-bar"><i style={{ width: `${Math.min(100, ratio * 100)}%` }} /></div>}
               <div className="goal-status">
-                {over
-                  ? <span className="down">חריגה של {ils(v - g.goal)}{isCurrent ? ' כבר עכשיו' : ''}</span>
-                  : <span className={near ? 'warn-text' : 'up'}>{isCurrent ? `נשארו ${ils(g.goal - v)} עד סוף החודש` : `עמדתם ביעד · נשארו ${ils(g.goal - v)}`}</span>}
+                {!has ? <span className="muted">אין עדיין 3 חודשים קודמים לחישוב — אפשר לקבוע יעד ידנית</span>
+                  : future ? null
+                  : over ? <span className="down">חריגה של {ils(v - g.goal)}{mode === 'current' ? ' כבר עכשיו' : ''}</span>
+                  : <span className={near ? 'warn-text' : 'up'}>{mode === 'current' ? `נשארו ${ils(g.goal - v)} עד סוף החודש` : `עמדתם ביעד · נשארו ${ils(g.goal - v)}`}</span>}
+                <span className={`goal-src ${g.source}`}>
+                  {g.source === 'manual' ? 'יעד שקבעת לחודש הזה' : g.source === 'auto' ? 'אוטומטי · ממוצע 3 חודשים' : ''}
+                </span>
+                {edit === g.key ? (
+                  <span className="goal-edit">
+                    <input type="number" min="0" step="10" inputMode="numeric" value={val} autoFocus onChange={(e) => setVal(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') save(g); if (e.key === 'Escape') setEdit(null); }} aria-label={`יעד ל${g.name} ב${monthLong(month)}`} />
+                    <button className="btn primary small" onClick={() => save(g)}>שמירה</button>
+                    {g.source === 'manual' && <button className="link" onClick={() => { onSetOverride(month, g.key, null); setEdit(null); }}>חזרה לאוטומטי</button>}
+                    <button className="link" onClick={() => setEdit(null)}>ביטול</button>
+                  </span>
+                ) : (
+                  <button className="link goal-change" onClick={() => { setEdit(g.key); setVal(has ? String(g.goal) : ''); }}>שינוי</button>
+                )}
               </div>
             </li>
           );
@@ -309,7 +338,7 @@ export function TxRow({ t, showCat, onEdit }) {
 }
 
 function MonthUnit({ model, unit, i, month, onEdit, goals = [] }) {
-  const goalOf = (name) => goals.find((g) => g.key === 'c:' + name)?.goal;
+  const goalOf = (name) => goals.find((g) => g.key === 'c:' + name)?.goal ?? null;
   const tx = model.tx.filter((t) => t.unit === unit.key && t.month === month).sort((a, b) => b.amount - a.amount);
   const subs = unit.cats.filter((c) => c.values[i] > 0).sort((a, b) => b.values[i] - a.values[i]);
   return (
@@ -321,8 +350,8 @@ function MonthUnit({ model, unit, i, month, onEdit, goals = [] }) {
             return (
               <li key={c.name}>
                 <span>{c.name}</span>
-                <span className={`num${goal ? (c.values[i] > goal ? ' down' : ' up') : ''}`}>{ils(c.values[i])}</span>
-                <span className="num muted">{goal ? `יעד ${ils(goal)}` : `ממוצע ${ils(c.avg)}`}</span>
+                <span className={`num${goal != null ? (c.values[i] > goal ? ' down' : ' up') : ''}`}>{ils(c.values[i])}</span>
+                <span className="num muted">{goal != null ? `יעד ${ils(goal)}` : `ממוצע ${ils(c.avg)}`}</span>
               </li>
             );
           })}
@@ -337,19 +366,19 @@ function MonthUnit({ model, unit, i, month, onEdit, goals = [] }) {
 
 /* ---------- ניהול קטגוריות ויעדים ---------- */
 
-function BudgetInput({ value, onSave, label }) {
+function GoalToggle({ on, amount, manual, onToggle, label }) {
   return (
-    <span className="budget-input">
-      <input type="number" min="0" step="10" inputMode="numeric" defaultValue={value || ''} key={value || 'none'}
-        placeholder="יעד" aria-label={label}
-        onBlur={(e) => { const v = e.target.value === '' ? null : Math.max(0, +e.target.value); if ((v || null) !== (value || null)) onSave(v); }}
-        onKeyDown={(e) => e.key === 'Enter' && e.target.blur()} />
-      <small>₪ לחודש</small>
-    </span>
+    <label className={`goal-toggle${on ? ' on' : ''}`}>
+      <input type="checkbox" checked={!!on} onChange={(e) => onToggle(e.target.checked)} aria-label={label} />
+      <span>
+        יעד
+        {on && <small>{amount != null ? `החודש ${ils(amount)}${manual ? ' · ידני' : ''}` : 'יחושב כשיהיו נתונים'}</small>}
+      </span>
+    </label>
   );
 }
 
-function ManageGroups({ model, groups, onSave, names, budgets, customCategories, onUpdate }) {
+function ManageGroups({ model, groups, onSave, names, budgets, overrides = {}, customCategories, onUpdate }) {
   const [name, setName] = useState('');
   const [newCat, setNewCat] = useState('');
   const [newCatGroup, setNewCatGroup] = useState('');
@@ -366,11 +395,18 @@ function ManageGroups({ model, groups, onSave, names, budgets, customCategories,
   const allCats = [...new Set([...model.categories.map((c) => c.name), ...customCategories, ...groups.flatMap((g) => g.categories)])];
   allCats.sort((a, b) => (groupOf[a] ? 1 : 0) - (groupOf[b] ? 1 : 0) || (stats[b]?.total || 0) - (stats[a]?.total || 0) || a.localeCompare(b, 'he'));
 
-  const setBudget = (key, v) => {
+  const setBudget = (key, on) => {
     const next = { ...budgets };
-    if (v) next[key] = v; else delete next[key];
+    if (on) next[key] = true; else delete next[key];
     onUpdate({ budgets: next });
   };
+  // היעד של החודש הנוכחי לכל קטגוריה — ידני אם נקבע, אחרת ממוצע 3 החודשים הקודמים
+  const cur = model.months[model.months.length - 1];
+  const allKeys = Object.fromEntries([...groups.map((g) => ['g:' + g.id, true]), ...allCats.map((c) => ['c:' + c, true])]);
+  const rowsAll = Object.fromEntries(goalRows(model, allKeys, groups).map((r) => [r.key, r]));
+  const curGoal = (key) => (overrides[cur]?.[key] != null ? +overrides[cur][key] : rowsAll[key] ? autoGoal(rowsAll[key], model.months, cur) : null);
+  const isManual = (key) => overrides[cur]?.[key] != null;
+  const on = (key) => budgets[key] === true || +budgets[key] > 0;
 
   // שינוי שם או מיזוג: מיפוי משמות המקור לשם החדש, ועדכון שיוך, יעדים וקטגוריות שהוספתם
   const renamePatch = (display, next) => {
@@ -383,6 +419,7 @@ function ManageGroups({ model, groups, onSave, names, budgets, customCategories,
       categoryNames: nextNames,
       expenseGroups: groups.map((g) => ({ ...g, categories: [...new Set(g.categories.map((c) => (c === display ? next : c)))] })),
       budgets: moveBudget(budgets, display, next),
+      budgetOverrides: moveOverrides(overrides, display, next),
       customCategories: [...new Set(customCategories.map((c) => (c === display ? next : c)))],
     };
   };
@@ -438,20 +475,20 @@ function ManageGroups({ model, groups, onSave, names, budgets, customCategories,
     setDelGroup(null);
   };
 
-  const totalGoals = groups.reduce((t, g) => t + (+budgets['g:' + g.id] || 0), 0)
-    + allCats.filter((c) => !groupOf[c]).reduce((t, c) => t + (+budgets['c:' + c] || 0), 0);
+  const totalGoals = groups.filter((g) => on('g:' + g.id)).reduce((t, g) => t + (curGoal('g:' + g.id) || 0), 0)
+    + allCats.filter((c) => !groupOf[c] && on('c:' + c)).reduce((t, c) => t + (curGoal('c:' + c) || 0), 0);
 
   return (
     <div className="manage">
       <div className="panel">
         <h2>קטגוריות עיליות</h2>
-        <p className="muted">קטגוריה עילית מאגדת כמה קטגוריות, למשל "אוכל" שכוללת סופר, מסעדות ומשלוחים. אפשר לקבוע יעד חודשי לכל אחת.</p>
+        <p className="muted">קטגוריה עילית מאגדת כמה קטגוריות, למשל "אוכל" שכוללת סופר, מסעדות ומשלוחים. מסמנים "יעד" כדי לעקוב: היעד של כל חודש הוא ממוצע 3 החודשים הקודמים, ואפשר לשנות אותו לחודש מסוים במסך החודש.</p>
         <ul className="group-list">
           {groups.map((g, i) => (
             <li key={g.id}>
               <i style={{ background: PALETTE[i % PALETTE.length] }} />
               <input defaultValue={g.name} onBlur={(e) => renameGroup(g.id, e.target.value)} aria-label="שם הקטגוריה העילית" />
-              <BudgetInput value={budgets['g:' + g.id]} onSave={(v) => setBudget('g:' + g.id, v)} label={`יעד חודשי ל${g.name}`} />
+              <GoalToggle on={on('g:' + g.id)} amount={curGoal('g:' + g.id)} manual={isManual('g:' + g.id)} onToggle={(v) => setBudget('g:' + g.id, v)} label={`מעקב יעד ל${g.name}`} />
               {delGroup === g.id ? (
                 <span className="inline-confirm">
                   <button className="btn ghost danger small" onClick={() => removeGroup(g)}>כן, למחוק</button>
@@ -463,7 +500,7 @@ function ManageGroups({ model, groups, onSave, names, budgets, customCategories,
               <span className="muted group-count">
                 {delGroup === g.id ? `${g.categories.length} קטגוריות — הן יחזרו להיות בלי קבוצה` : (
                   <button className="link sub-toggle" onClick={() => setOpenGroup(openGroup === g.id ? null : g.id)} aria-expanded={openGroup === g.id}>
-                    {g.categories.length} תתי-קטגוריות{(() => { const n = g.categories.filter((c) => budgets['c:' + c]).length; return n ? ` · ${n} עם יעד` : ''; })()} · {openGroup === g.id ? 'סגירה' : 'יעדים לתתי-קטגוריות'}
+                    {g.categories.length} תתי-קטגוריות{(() => { const n = g.categories.filter((c) => on('c:' + c)).length; return n ? ` · ${n} עם יעד` : ''; })()} · {openGroup === g.id ? 'סגירה' : 'יעדים לתתי-קטגוריות'}
                   </button>
                 )}
               </span>
@@ -473,12 +510,12 @@ function ManageGroups({ model, groups, onSave, names, budgets, customCategories,
                   {g.categories.map((c) => (
                     <div key={c} className="sub-goal-row">
                       <span>{c}<small className="muted">{catAvg[c] ? ` · ממוצע ${ils(catAvg[c])} לחודש` : ''}</small></span>
-                      <BudgetInput value={budgets['c:' + c]} onSave={(v) => setBudget('c:' + c, v)} label={`יעד חודשי ל${c}`} />
+                      <GoalToggle on={on('c:' + c)} amount={curGoal('c:' + c)} manual={isManual('c:' + c)} onToggle={(v) => setBudget('c:' + c, v)} label={`מעקב יעד ל${c}`} />
                     </div>
                   ))}
                   {(() => {
-                    const sum = g.categories.reduce((t, c) => t + (+budgets['c:' + c] || 0), 0);
-                    const top = +budgets['g:' + g.id] || 0;
+                    const sum = g.categories.filter((c) => on('c:' + c)).reduce((t, c) => t + (curGoal('c:' + c) || 0), 0);
+                    const top = on('g:' + g.id) ? curGoal('g:' + g.id) || 0 : 0;
                     if (!sum) return null;
                     return <p className={`hint${top && sum > top ? ' warn-text' : ''}`}>סך יעדי תתי-הקטגוריות: {ils(sum)}{top ? (sum > top ? ` — יותר מהיעד של ${g.name} (${ils(top)})` : ` מתוך ${ils(top)}`) : ''}</p>;
                   })()}
@@ -491,12 +528,12 @@ function ManageGroups({ model, groups, onSave, names, budgets, customCategories,
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="שם, למשל: אוכל" />
           <button className="btn primary">הוספה</button>
         </form>
-        {totalGoals > 0 && <p className="hint">סך היעדים החודשיים: <strong>{ils(totalGoals)}</strong></p>}
+        {totalGoals > 0 && <p className="hint">סך היעדים לחודש הנוכחי: <strong>{ils(totalGoals)}</strong></p>}
       </div>
 
       <div className="panel">
         <h2>קטגוריות</h2>
-        <p className="muted">משנים שם בלחיצה עליו. יעד לתת-קטגוריה הוא בנוסף ליעד של הקטגוריה העילית שלה, למשל "וולט" בתוך "אוכל".</p>
+        <p className="muted">משנים שם בלחיצה עליו. מסמנים "יעד" כדי לעקוב אחרי קטגוריה. יעד לתת-קטגוריה הוא בנוסף ליעד של הקטגוריה העילית שלה, למשל "וולט" בתוך "אוכל".</p>
         <form className="add-cat" onSubmit={addCategory}>
           <input value={newCat} onChange={(e) => { setNewCat(e.target.value); setMsg(''); }} placeholder="קטגוריה חדשה, למשל: גן ילדים" aria-label="שם קטגוריה חדשה" />
           <select value={newCatGroup} onChange={(e) => setNewCatGroup(e.target.value)} aria-label="קטגוריה עילית לקטגוריה החדשה">
@@ -524,7 +561,7 @@ function ManageGroups({ model, groups, onSave, names, budgets, customCategories,
                   <option value="">בלי קבוצה</option>
                   {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
                 </select>
-                <BudgetInput value={budgets['c:' + c]} onSave={(v) => setBudget('c:' + c, v)} label={`יעד חודשי ל${c}`} />
+                <GoalToggle on={on('c:' + c)} amount={curGoal('c:' + c)} manual={isManual('c:' + c)} onToggle={(v) => setBudget('c:' + c, v)} label={`מעקב יעד ל${c}`} />
                 {delCat === c ? (
                   <div className="cm-delete">
                     {stats[c] ? (
