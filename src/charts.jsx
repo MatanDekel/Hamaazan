@@ -1,6 +1,13 @@
 import { ils, pct } from './calc';
 import { monthShort, monthLong } from './expenseCalc';
 
+// מספר קצר מעל עמודה: 950 / 12.3K / 125K
+export const shortNum = (n) => {
+  const a = Math.abs(n);
+  if (a < 1000) return String(Math.round(n));
+  return (a < 100000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') : Math.round(n / 1000)) + 'K';
+};
+
 function MonthLabel({ m, i }) {
   return (
     <span className="sbar-label">
@@ -28,6 +35,7 @@ export function StackedBars({ months, series, income, avg, selected, onSelect })
                 <span key={s.key} style={{ height: `${(s.values[i] / max) * 100}%`, background: s.color }} title={`${s.name}: ${ils(s.values[i])}`} />
               ))}
               {income && income[i] > 0 && <i className="sbar-income" style={{ bottom: `${(income[i] / max) * 100}%` }} title={`הכנסות: ${ils(income[i])}`} />}
+              {totals[i] > 0 && <em className="bar-val" style={{ bottom: `${(totals[i] / max) * 100}%` }}>{shortNum(totals[i])}</em>}
             </div>
             <MonthLabel m={m} i={i} />
           </button>
@@ -54,8 +62,8 @@ export function PairBars({ months, income, expense }) {
           return (
             <div key={m} className={`sbar-col pair${i === last ? ' partial' : ''}`} title={`${monthLong(m)} — הכנסות ${ils(income[i])}, הוצאות ${ils(expense[i])}`}>
               <div className="sbar-pair">
-                <span className="b-in" style={{ height: `${(income[i] / max) * 100}%` }} />
-                <span className="b-out" style={{ height: `${(expense[i] / max) * 100}%` }} />
+                <span className="b-in" style={{ height: `${(income[i] / max) * 100}%` }}>{income[i] > 0 && <em className="bar-val">{shortNum(income[i])}</em>}</span>
+                <span className="b-out" style={{ height: `${(expense[i] / max) * 100}%` }}>{expense[i] > 0 && <em className="bar-val">{shortNum(expense[i])}</em>}</span>
               </div>
               <span className={`pair-net ${net >= 0 ? 'up' : 'down'}`}>{i === last ? '' : `${net >= 0 ? '+' : '−'}${Math.round(Math.abs(net) / 1000)}K`}</span>
               <MonthLabel m={m} i={i} />

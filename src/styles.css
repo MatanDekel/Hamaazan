@@ -695,3 +695,14 @@ body::before { background: color-mix(in srgb, #ffffff 88%, transparent); }
 }
 /* רשימת החודשים שנפתחת: גודל רגיל, רק הכותרת הסגורה גדולה */
 .mp-label select option { font-family: var(--sans); font-size: 1rem; font-weight: 400; }
+
+/* מספרים על העמודות: אנכי מעל כל עמודה */
+.sbars { padding-top: 3rem; }
+.bar-val { position: absolute; left: 50%; transform: translateX(-50%) rotate(180deg); margin-bottom: 3px; writing-mode: vertical-rl;
+  font-style: normal; font-size: .66rem; font-weight: 700; color: var(--ink-2); white-space: nowrap; line-height: 1; pointer-events: none; font-variant-numeric: tabular-nums; }
+.sbar-stack .bar-val { padding-bottom: 3px; }
+.sbar-pair span { position: relative; }
+.sbar-pair .bar-val { bottom: 100%; font-size: .6rem; }
+.sbar-pair .b-in .bar-val { color: var(--up); }
+.sbar-pair .b-out .bar-val { color: var(--down); }
+.sbar-col.partial .bar-val { opacity: .7; }
