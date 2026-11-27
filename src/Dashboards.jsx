@@ -212,10 +212,10 @@ function GoalHistory({ model, goals }) {
             {goals.map((g) => {
               const met = months.filter((_, i) => g.values[i] <= g.goal).length;
               return (
-                <tr key={g.key}>
+                <tr key={g.key} className={g.nested ? 'gh-nested' : ''}>
                   <td>
-                    <span className="unit-name"><i style={{ background: g.color }} />{g.name}</span>
-                    <span className="unit-sub">{ils(g.goal)} לחודש</span>
+                    <span className="unit-name">{g.nested ? <span className="sub-mark" aria-hidden="true">↳</span> : <i style={{ background: g.color }} />}{g.name}</span>
+                    <span className="unit-sub">{ils(g.goal)} לחודש{g.parent && !g.nested ? ` · ${g.parent}` : ''}</span>
                   </td>
                   <td className={`num gh-met ${met === months.length ? 'up' : met < months.length / 2 ? 'down' : ''}`}>{met}/{months.length}</td>
                   {order.map((i) => {

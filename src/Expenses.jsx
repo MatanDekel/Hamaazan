@@ -181,7 +181,7 @@ function PastMonth({ model, sel, setSel, onManage, onEdit, allMonths, current, g
                   {isCurrent ? `${Math.round((v / spent) * 100)}%` : `${pct(change, 0)} מהממוצע`}
                 </span>
               </button>
-              {isOpen && <MonthUnit model={model} unit={u} i={i} month={month} onEdit={onEdit} />}
+              {isOpen && <MonthUnit model={model} unit={u} i={i} month={month} onEdit={onEdit} goals={goals} />}
             </li>
           );
         })}
@@ -216,9 +216,9 @@ function MonthGoals({ goals, i, month, isCurrent, onManage }) {
           const over = v > g.goal;
           const near = !over && ratio >= 0.85;
           return (
-            <li key={g.key} className={over ? 'over' : near ? 'near' : 'ok'}>
+            <li key={g.key} className={`${over ? 'over' : near ? 'near' : 'ok'}${g.nested ? ' nested' : ''}`}>
               <div className="goal-top">
-                <span className="unit-name"><i style={{ background: g.color }} />{g.name}{g.parent && <small className="muted"> · {g.parent}</small>}</span>
+                <span className="unit-name">{g.nested ? <span className="sub-mark" aria-hidden="true">↳</span> : <i style={{ background: g.color }} />}{g.name}{g.parent && !g.nested && <small className="muted"> · {g.parent}</small>}</span>
                 <span className="num goal-amt">{ils(v)} <small>מתוך {ils(g.goal)}</small></span>
               </div>
               <div className="goal-bar"><i style={{ width: `${Math.min(100, ratio * 100)}%` }} /></div>
@@ -308,14 +308,24 @@ export function TxRow({ t, showCat, onEdit }) {
   );
 }
 
-function MonthUnit({ model, unit, i, month, onEdit }) {
+function MonthUnit({ model, unit, i, month, onEdit, goals = [] }) {
+  const goalOf = (name) => goals.find((g) => g.key === 'c:' + name)?.goal;
   const tx = model.tx.filter((t) => t.unit === unit.key && t.month === month).sort((a, b) => b.amount - a.amount);
   const subs = unit.cats.filter((c) => c.values[i] > 0).sort((a, b) => b.values[i] - a.values[i]);
   return (
     <div className="mc-detail">
       {unit.cats.length > 1 && (
         <ul className="mc-subs">
-          {subs.map((c) => <li key={c.name}><span>{c.name}</span><span className="num">{ils(c.values[i])}</span><span className="num muted">ממוצע {ils(c.avg)}</span></li>)}
+          {subs.map((c) => {
+            const goal = goalOf(c.name);
+            return (
+              <li key={c.name}>
+                <span>{c.name}</span>
+                <span className={`num${goal ? (c.values[i] > goal ? ' down' : ' up') : ''}`}>{ils(c.values[i])}</span>
+                <span className="num muted">{goal ? `יעד ${ils(goal)}` : `ממוצע ${ils(c.avg)}`}</span>
+              </li>
+            );
+          })}
         </ul>
       )}
       <ul className="tx-list">
@@ -344,6 +354,8 @@ function ManageGroups({ model, groups, onSave, names, budgets, customCategories,
   const [newCat, setNewCat] = useState('');
   const [newCatGroup, setNewCatGroup] = useState('');
   const [delGroup, setDelGroup] = useState(null);
+  const [openGroup, setOpenGroup] = useState(null);
+  const catAvg = Object.fromEntries(model.list.flatMap((u) => (u.cats || []).map((c) => [c.name, c.avg])));
   const [delCat, setDelCat] = useState(null);
   const [mergeTo, setMergeTo] = useState('');
   const [msg, setMsg] = useState('');
@@ -448,7 +460,30 @@ function ManageGroups({ model, groups, onSave, names, budgets, customCategories,
               ) : (
                 <button className="link danger-link" onClick={() => setDelGroup(g.id)}>מחיקה</button>
               )}
-              <span className="muted group-count">{g.categories.length} קטגוריות{delGroup === g.id ? ' — הן יחזרו להיות בלי קבוצה' : ''}</span>
+              <span className="muted group-count">
+                {delGroup === g.id ? `${g.categories.length} קטגוריות — הן יחזרו להיות בלי קבוצה` : (
+                  <button className="link sub-toggle" onClick={() => setOpenGroup(openGroup === g.id ? null : g.id)} aria-expanded={openGroup === g.id}>
+                    {g.categories.length} תתי-קטגוריות{(() => { const n = g.categories.filter((c) => budgets['c:' + c]).length; return n ? ` · ${n} עם יעד` : ''; })()} · {openGroup === g.id ? 'סגירה' : 'יעדים לתתי-קטגוריות'}
+                  </button>
+                )}
+              </span>
+              {openGroup === g.id && (
+                <div className="sub-goals">
+                  {!g.categories.length && <p className="muted">אין עדיין תתי-קטגוריות. משייכים אותן ברשימת הקטגוריות למטה.</p>}
+                  {g.categories.map((c) => (
+                    <div key={c} className="sub-goal-row">
+                      <span>{c}<small className="muted">{catAvg[c] ? ` · ממוצע ${ils(catAvg[c])} לחודש` : ''}</small></span>
+                      <BudgetInput value={budgets['c:' + c]} onSave={(v) => setBudget('c:' + c, v)} label={`יעד חודשי ל${c}`} />
+                    </div>
+                  ))}
+                  {(() => {
+                    const sum = g.categories.reduce((t, c) => t + (+budgets['c:' + c] || 0), 0);
+                    const top = +budgets['g:' + g.id] || 0;
+                    if (!sum) return null;
+                    return <p className={`hint${top && sum > top ? ' warn-text' : ''}`}>סך יעדי תתי-הקטגוריות: {ils(sum)}{top ? (sum > top ? ` — יותר מהיעד של ${g.name} (${ils(top)})` : ` מתוך ${ils(top)}`) : ''}</p>;
+                  })()}
+                </div>
+              )}
             </li>
           ))}
         </ul>
@@ -461,7 +496,7 @@ function ManageGroups({ model, groups, onSave, names, budgets, customCategories,
 
       <div className="panel">
         <h2>קטגוריות</h2>
-        <p className="muted">משנים שם בלחיצה עליו. יעד לקטגוריה הוא בנוסף ליעד של הקטגוריה העילית, למשל "וולט" בתוך "אוכל".</p>
+        <p className="muted">משנים שם בלחיצה עליו. יעד לתת-קטגוריה הוא בנוסף ליעד של הקטגוריה העילית שלה, למשל "וולט" בתוך "אוכל".</p>
         <form className="add-cat" onSubmit={addCategory}>
           <input value={newCat} onChange={(e) => { setNewCat(e.target.value); setMsg(''); }} placeholder="קטגוריה חדשה, למשל: גן ילדים" aria-label="שם קטגוריה חדשה" />
           <select value={newCatGroup} onChange={(e) => setNewCatGroup(e.target.value)} aria-label="קטגוריה עילית לקטגוריה החדשה">

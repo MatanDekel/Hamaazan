@@ -583,3 +583,26 @@ body::before { background: color-mix(in srgb, #ffffff 88%, transparent); }
   .group-list .budget-input { grid-column: 2 / -1; }
 }
 .gh-met { font-weight: 700; white-space: nowrap; }
+.sub-mark { color: var(--ink-3); font-size: .9rem; width: .7rem; display: inline-block; text-align: center; }
+.goal-list li.nested { padding-inline-start: 1.4rem; }
+.goal-list li.nested .goal-bar { height: 6px; }
+.gh-nested td:first-child { padding-inline-start: 1.4rem; }
+.sub-toggle { font-size: .82rem; font-weight: 600; }
+.sub-goals { grid-column: 1 / -1; background: var(--track); border-radius: 12px; padding: .6rem .8rem; display: grid; gap: .45rem; }
+.sub-goal-row { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
+.sub-goal-row > span { display: flex; flex-direction: column; min-width: 0; }
+.sub-goal-row small { font-size: .78rem; }
+.sub-goals .hint { margin: .2rem 0 0; }
+.group-list li > i { grid-row: 1; grid-column: 1; }
+.group-list li > input { grid-row: 1; grid-column: 2; }
+.group-list .group-count { grid-row: 2; grid-column: 2 / -1; }
+.group-list .sub-goals { grid-row: 3; }
+.sub-goal-row .budget-input small { display: none; }
+.sub-goal-row .budget-input input { width: 6rem; }
+@media (max-width: 640px) {
+  .group-list li { grid-template-columns: .8rem 1fr auto; }
+  .group-list li > .link.danger-link, .group-list li > .inline-confirm { grid-row: 1; grid-column: 3; }
+  .group-list li > .budget-input { grid-row: 2; grid-column: 2 / -1; }
+  .group-list .group-count { grid-row: 3; }
+  .group-list .sub-goals { grid-row: 4; }
+}
