@@ -646,3 +646,27 @@ body::before { background: color-mix(in srgb, #ffffff 88%, transparent); }
 @media (max-width: 640px) {
   .mc-row .mc-chg.proj { display: block; grid-column: 1 / -1; grid-row: 3; text-align: start; font-size: .8rem; }
 }
+.expect-list { list-style: none; padding: 0; margin: 0; display: grid; gap: .75rem; }
+.expect-group { background: linear-gradient(180deg, #fff, #fcfbf8); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: .8rem 1rem .4rem; }
+.expect-group > ul { list-style: none; padding: 0; margin: 0; }
+.eg-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding-bottom: .5rem; border-bottom: 1px solid var(--line); font-weight: 700; }
+.eg-head small { font-weight: 400; }
+.expect-row { padding: .6rem 0; border-bottom: 1px dashed var(--line); }
+.expect-row:last-child { border-bottom: 0; }
+.er-main { display: grid; grid-template-columns: 1fr auto auto auto; gap: .5rem .9rem; align-items: center; }
+.er-name { display: flex; flex-direction: column; align-items: flex-start; background: none; border: 0; padding: 0; text-align: start; cursor: pointer; font: inherit; color: var(--ink); font-weight: 600; }
+.er-name:disabled { cursor: default; }
+.er-name small { font-weight: 400; color: var(--ink-3); font-size: .78rem; }
+.er-prev, .er-exp { display: flex; flex-direction: column; align-items: flex-start; gap: .1rem; }
+.er-prev small, .er-exp small { color: var(--ink-3); font-size: .72rem; white-space: nowrap; }
+.er-prev .num { color: var(--ink-2); }
+.er-exp input { width: 6.5rem; padding: .3rem .5rem; font-weight: 700; }
+.expect-row.manual .er-exp input { border-color: var(--accent); background: var(--accent-soft); }
+.expect-row.manual .er-exp small { color: var(--accent); font-weight: 600; }
+.er-reset { font-size: .8rem; }
+.er-tx { margin: .5rem 0 0; }
+@media (max-width: 640px) {
+  .er-main { grid-template-columns: 1fr auto; }
+  .er-name { grid-column: 1 / -1; }
+  .er-reset { grid-column: 1 / -1; justify-self: start; }
+}
