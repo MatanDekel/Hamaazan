@@ -30,7 +30,7 @@ export default function Dashboards({ exp, model, overrides = {}, noCarry }) {
           <div className="seg" aria-label="טווח זמן">
             {RANGES.map((r) => <button key={r} className={exp.range === r ? 'on' : ''} onClick={() => exp.setRange(r)}>{r} חודשים</button>)}
           </div>
-          <button className="btn ghost" onClick={exp.reload} disabled={exp.loading}>{exp.loading ? 'טוען…' : 'רענון'}</button>
+          {!exp.notConnected && <button className="btn ghost" onClick={exp.reload} disabled={exp.loading}>{exp.loading ? 'טוען…' : 'רענון'}</button>}
         </div>
       </div>
       <LoadState exp={exp} model={model} />

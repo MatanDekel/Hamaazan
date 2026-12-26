@@ -29,6 +29,10 @@ service cloud.firestore {
       match /cache/{month} {
         allow read, write: if isMember(fid);
       }
+      // הטוקן של RiseUp של המשפחה — מוצפן בשרת; רק חברי המשפחה יכולים לגשת למסמך
+      match /secret/{docId} {
+        allow read, write: if isMember(fid);
+      }
     }
   }
 }

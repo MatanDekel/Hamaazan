@@ -70,7 +70,7 @@ function Shell({ family, funds, manual = [], plans = [], api, user, demo, onLogo
   const [adding, setAdding] = useState(false);
   const open = funds.find((f) => f.id === openId);
   const loader = useMemo(() => (demo ? demoLoader : (m, force) => loadRiseup(m, force, family.id)), [demo, family.id]);
-  const exp = useExpenseData(loader, tab === 'expenses' || tab === 'dash');
+  const exp = useExpenseData(loader, tab === 'expenses' || tab === 'dash', `${family.riseupConnected ? 1 : 0}-${family.riseupAt || ''}`);
   const groups = family.expenseGroups;
   // עסקאות ידניות מצטרפות לעסקאות מ-RiseUp; אם RiseUp נכשל, עדיין מציגים את הידניות
   const model = useMemo(() => {

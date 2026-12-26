@@ -112,8 +112,27 @@ export async function loadRiseup(months, force = false, familyId = '') {
     let j;
     try { j = await r.json(); } catch { throw new Error('השרת לא החזיר תשובה תקינה. בהרצה מקומית צריך להשתמש ב-vercel dev.'); }
     if (!r.ok) throw new Error(j.error || `שגיאה ${r.status}`);
+    // משפחה בלי חיבור ל-RiseUp: אין עסקאות, רק הוצאות ידניות
+    if (j.notConnected) { monthCache.clear(); return Object.assign([], { notConnected: true }); }
     missing.forEach((m) => monthCache.set(m, []));
     j.transactions.forEach((t) => { if (monthCache.has(t.month)) monthCache.get(t.month).push(t); });
   }
   return months.flatMap((m) => monthCache.get(m) || []);
 }
+export const clearRiseupCache = () => monthCache.clear();
+
+// חיבור/ניתוק של RiseUp למשפחה. הטוקן נשלח לשרת בלבד, שם הוא נבדק ומוצפן.
+async function tokenRequest(method, body) {
+  const { auth } = await import('./firebase');
+  const idToken = await auth.currentUser.getIdToken();
+  const r = await fetch('/api/riseup-token', {
+    method, headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  let j = {};
+  try { j = await r.json(); } catch { /* ignore */ }
+  if (!r.ok) throw new Error(j.error || `שגיאה ${r.status}`);
+  monthCache.clear();
+  return j;
+}
+export const saveRiseupToken = (familyId, token) => tokenRequest('POST', { family: familyId, token });
+export const removeRiseupToken = (familyId) => tokenRequest('DELETE', { family: familyId });

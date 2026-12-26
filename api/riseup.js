@@ -1,56 +1,19 @@
 // Vercel Serverless Function — מושך עסקאות מ-RiseUp בצד השרת.
-// הטוקן נשמר רק במשתנה הסביבה RISEUP_PAT ב-Vercel ולא מגיע לדפדפן.
-// חודשים סגורים (לפני החודש הקודם) נשמרים מוצפנים ב-Firestore, עם מפתח שקיים רק ב-Vercel (TX_ENC_KEY).
-import { createRemoteJWKSet, jwtVerify } from 'jose';
-import crypto from 'node:crypto';
+// לכל משפחה חיבור משלה: הטוקן נשמר מוצפן ב-Firestore (מלשונית משפחה) ורק חברי המשפחה יכולים להשתמש בו.
+// משפחה בלי טוקן — אין חיבור ל-RiseUp, רק הוצאות ידניות.
+// חודשים סגורים (לפני החודש הקודם) נשמרים מוצפנים ב-Firestore.
+import { verifyUser, getKey, encrypt, decrypt, famPath, fsGet, fsPatch, familyToken, RISEUP_API, riseupError } from './_lib.js';
 
-const JWKS = createRemoteJWKSet(
-  new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'),
-);
-const API = 'https://input.riseup.co.il/api/external/transactions';
-
-// ---- הצפנה: AES-256-GCM ----
-function getKey() {
-  const raw = process.env.TX_ENC_KEY;
-  if (!raw) return null;
-  const key = Buffer.from(raw, 'base64');
-  return key.length === 32 ? key : null;
+async function readCache(familyId, month, idToken, key) {
+  const { fields } = await fsGet(famPath(familyId, 'cache', month), idToken);
+  if (!fields) return null;
+  try { return decrypt(key, { iv: fields.iv?.stringValue, tag: fields.tag?.stringValue, data: fields.data?.stringValue }); } catch { return null; }
 }
-function encrypt(key, obj) {
-  const iv = crypto.randomBytes(12);
-  const c = crypto.createCipheriv('aes-256-gcm', key, iv);
-  const data = Buffer.concat([c.update(JSON.stringify(obj), 'utf8'), c.final()]);
-  return { iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: data.toString('base64') };
-}
-function decrypt(key, { iv, tag, data }) {
-  const d = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(iv, 'base64'));
-  d.setAuthTag(Buffer.from(tag, 'base64'));
-  return JSON.parse(Buffer.concat([d.update(Buffer.from(data, 'base64')), d.final()]).toString('utf8'));
-}
-
-// ---- Firestore דרך REST, עם הטוקן של המשתמש — כך כללי האבטחה של Firestore חלים גם כאן ----
-const docUrl = (projectId, familyId, month) =>
-  `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/families/${encodeURIComponent(familyId)}/cache/${month}`;
-
-async function readCache(projectId, familyId, month, idToken, key) {
-  const r = await fetch(docUrl(projectId, familyId, month), { headers: { Authorization: `Bearer ${idToken}` } });
-  if (!r.ok) return null;
-  const f = (await r.json()).fields || {};
-  try {
-    return decrypt(key, { iv: f.iv?.stringValue, tag: f.tag?.stringValue, data: f.data?.stringValue });
-  } catch { return null; }
-}
-async function writeCache(projectId, familyId, month, idToken, key, txs) {
+async function writeCache(familyId, month, idToken, key, txs) {
   const enc = encrypt(key, txs);
-  await fetch(docUrl(projectId, familyId, month), {
-    method: 'PATCH',
-    headers: { Authorization: `Bearer ${idToken}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      fields: {
-        iv: { stringValue: enc.iv }, tag: { stringValue: enc.tag }, data: { stringValue: enc.data },
-        count: { integerValue: String(txs.length) }, savedAt: { timestampValue: new Date().toISOString() },
-      },
-    }),
+  await fsPatch(famPath(familyId, 'cache', month), idToken, {
+    iv: { stringValue: enc.iv }, tag: { stringValue: enc.tag }, data: { stringValue: enc.data },
+    count: { integerValue: String(txs.length) }, savedAt: { timestampValue: new Date().toISOString() },
   }).catch(() => {});
 }
 
@@ -65,45 +28,33 @@ function isClosed(month) {
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
   try {
-    const projectId = process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID;
-    const pat = process.env.RISEUP_PAT;
-    if (!pat) return res.status(500).json({ error: 'RISEUP_PAT לא מוגדר ב-Vercel.' });
-
-    const idToken = (req.headers.authorization || '').replace(/^Bearer\s+/, '');
-    if (!idToken) return res.status(401).json({ error: 'צריך להתחבר כדי לראות הוצאות.' });
-    let payload;
-    try {
-      ({ payload } = await jwtVerify(idToken, JWKS, {
-        issuer: `https://securetoken.google.com/${projectId}`,
-        audience: projectId,
-      }));
-    } catch {
-      return res.status(401).json({ error: 'ההתחברות לא אומתה. התנתקו והתחברו מחדש.' });
-    }
-    const allowed = (process.env.ALLOWED_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
-    const email = String(payload.email || '').toLowerCase();
-    if (!payload.email_verified || !allowed.includes(email)) {
-      return res.status(403).json({ error: 'לחשבון הזה אין גישה לנתוני ההוצאות. הוסיפו אותו ל-ALLOWED_EMAILS ב-Vercel.' });
-    }
-
+    const { idToken, email, verified } = await verifyUser(req);
     const months = String(req.query.months || '').split(',').filter((m) => /^\d{4}-\d{2}$/.test(m)).slice(0, 24);
     if (!months.length) return res.status(400).json({ error: 'חסרים חודשים בבקשה.' });
     const familyId = String(req.query.family || '');
+    if (!familyId) return res.status(400).json({ error: 'חסרה משפחה.' });
     const force = req.query.force === '1';
     const key = getKey();
-    const canCache = !!(key && familyId);
+
+    // הטוקן של המשפחה (רק חבר במשפחה מצליח לקרוא אותו)
+    let pat = await familyToken(familyId, idToken, key);
+    // תאימות להגדרה הישנה: טוקן במשתנה הסביבה, רק למיילים שמופיעים ב-ALLOWED_EMAILS
+    if (!pat && process.env.RISEUP_PAT) {
+      const allowed = (process.env.ALLOWED_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+      if (verified && allowed.includes(email)) pat = process.env.RISEUP_PAT;
+    }
+    if (!pat) return res.status(200).json({ transactions: [], notConnected: true });
+    const canCache = !!key;
 
     const fetchMonth = async (m) => {
       if (canCache && isClosed(m) && !force) {
-        const cached = await readCache(projectId, familyId, m, idToken, key);
+        const cached = await readCache(familyId, m, idToken, key);
         if (cached) return { m, txs: cached, from: 'cache' };
       }
-      const r = await fetch(`${API}?cashflowMonth=${m}`, {
+      const r = await fetch(`${RISEUP_API}?cashflowMonth=${m}`, {
         headers: { Authorization: `Bearer ${pat}`, Accept: 'application/json' },
       });
-      if (r.status === 401) throw new Error('RiseUp דחה את הטוקן — ייתכן שבוטל או שפג תוקפו. צרו טוקן חדש ועדכנו את RISEUP_PAT.');
-      if (r.status === 403) throw new Error('לטוקן של RiseUp חסרה הרשאת budget:read.');
-      if (!r.ok) throw new Error(`RiseUp החזיר שגיאה ${r.status}.`);
+      if (!r.ok) throw new Error(riseupError(r.status));
       const j = await r.json();
       const txs = (j.transactions || []).map((t) => ({
         id: t.transactionId,
@@ -116,7 +67,7 @@ export default async function handler(req, res) {
         fixed: t.actualType === 'fixed',
         excluded: !!t.isExcluded,
       }));
-      if (canCache && isClosed(m)) await writeCache(projectId, familyId, m, idToken, key, txs);
+      if (canCache && isClosed(m)) await writeCache(familyId, m, idToken, key, txs);
       return { m, txs, from: 'riseup' };
     };
 
@@ -128,6 +79,6 @@ export default async function handler(req, res) {
     }
     return res.status(200).json({ transactions: out, sources, cache: canCache, fetchedAt: new Date().toISOString() });
   } catch (e) {
-    return res.status(502).json({ error: e.message });
+    return res.status(e.status || 502).json({ error: e.message });
   }
 }

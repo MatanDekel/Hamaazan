@@ -19,7 +19,7 @@ export default function Expenses({ exp, model, api, groups, onSaveGroups, recurr
         <h1 className="page-title">{mode === 'manage' ? 'קטגוריות' : 'הוצאות'}</h1>
         <div className="row">
           <button className="btn ghost" onClick={() => setEditing('new')}>הוספה ידנית</button>
-          <button className="btn ghost" onClick={exp.reload} disabled={exp.loading}>{exp.loading ? 'טוען…' : 'רענון מ-RiseUp'}</button>
+          {!exp.notConnected && <button className="btn ghost" onClick={exp.reload} disabled={exp.loading}>{exp.loading ? 'טוען…' : 'רענון מ-RiseUp'}</button>}
           {mode === 'manage'
             ? <button className="btn primary" onClick={() => setMode('month')}>חזרה להוצאות</button>
             : <button className="btn primary" onClick={() => setMode('manage')}>קטגוריות</button>}
@@ -44,6 +44,14 @@ export default function Expenses({ exp, model, api, groups, onSaveGroups, recurr
 
 export function LoadState({ exp, model }) {
   if (exp.error) return <div className="panel err-panel"><strong>לא הצלחנו לטעון את הנתונים מ-RiseUp.</strong><p>{exp.error}</p></div>;
+  if (exp.notConnected) {
+    return (
+      <div className="panel info-panel">
+        <strong>RiseUp לא מחובר למשפחה שלכם</strong>
+        <p>אפשר להשתמש בכל האפשרויות עם הוצאות שמוסיפים ידנית. כדי למשוך הוצאות אוטומטית, מחברים טוקן של RiseUp בלשונית "משפחה".</p>
+      </div>
+    );
+  }
   if (!model) return <p className="muted">טוען נתונים מ-RiseUp…</p>;
   return null;
 }
