@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Component, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { auth, googleProvider, firebaseReady } from './firebase';
 import { loadOrCreateFamily, useLiveData, useDemoData, loadRiseup } from './data';
@@ -15,7 +15,32 @@ import FundDetail from './FundDetail';
 import FundForm from './FundForm';
 import Family from './Family';
 
+// אם משהו נשבר בתצוגה — מציגים מה קרה במקום מסך ריק
+class ErrorBoundary extends Component {
+  constructor(p) { super(p); this.state = { err: null }; }
+  static getDerivedStateFromError(err) { return { err }; }
+  render() {
+    if (!this.state.err) return this.props.children;
+    return (
+      <main className="loading stuck">
+        <span className="wordmark small">המאזן</span>
+        <p className="err">משהו השתבש בתצוגה: {String(this.state.err?.message || this.state.err)}</p>
+        <div className="row">
+          <button className="btn primary" onClick={() => location.reload()}>טעינה מחדש</button>
+          <button className="btn ghost" onClick={() => { this.setState({ err: null }); this.props.onLogout?.(); }}>התנתקות</button>
+        </div>
+      </main>
+    );
+  }
+}
+
+const withTimeout = (p, ms, msg) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
+
 export default function App() {
+  return <ErrorBoundary onLogout={() => auth && signOut(auth)}><AppInner /></ErrorBoundary>;
+}
+
+function AppInner() {
   const [user, setUser] = useState(undefined);
   const [familyId, setFamilyId] = useState(null);
   const [demo, setDemo] = useState(false);
@@ -28,8 +53,8 @@ export default function App() {
       setUser(u);
       setFamilyId(null);
       if (u) {
-        try { setFamilyId(await loadOrCreateFamily(u)); }
-        catch (e) { setError('לא הצלחנו לטעון את המשפחה: ' + e.message); }
+        try { setFamilyId(await withTimeout(loadOrCreateFamily(u), 20000, 'החיבור ל-Firebase לא הגיב תוך 20 שניות.')); }
+        catch (e) { setError('לא הצלחנו לטעון את המשפחה: ' + (e.code ? `${e.code} — ` : '') + e.message); }
       }
     });
   }, []);
@@ -42,20 +67,47 @@ export default function App() {
   };
 
   if (demo) return <DemoShell onLogout={() => setDemo(false)} />;
-  if (user === undefined) return <Loading />;
+  if (user === undefined) return <Loading stage="בודקים התחברות…" />;
   if (!user) return <Login onGoogle={google} onDemo={() => setDemo(true)} error={error} busy={busy} firebaseReady={firebaseReady} />;
-  if (!familyId) return error ? <Login onGoogle={google} onDemo={() => setDemo(true)} error={error} firebaseReady /> : <Loading />;
+  if (!familyId) return error ? <Login onGoogle={google} onDemo={() => setDemo(true)} error={error} firebaseReady /> : <Loading stage="טוענים את המשפחה…" onLogout={() => signOut(auth)} />;
   return <LiveShell familyId={familyId} user={user} onLogout={() => signOut(auth)} onDemo={() => setDemo(true)} />;
 }
 
-function Loading() {
-  return <main className="loading"><span className="wordmark small">המאזן</span></main>;
+// מסך טעינה. אם זה לוקח יותר מדי — מראים איפה זה נתקע ומה אפשר לעשות
+function Loading({ stage, onLogout }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 10000); return () => clearTimeout(t); }, []);
+  return (
+    <main className={`loading${slow ? ' stuck' : ''}`}>
+      <span className="wordmark small">המאזן</span>
+      {slow && (
+        <>
+          <p className="hint">זה לוקח יותר מהרגיל. שלב: {stage || 'טעינה'}</p>
+          <div className="row">
+            <button className="btn primary" onClick={() => location.reload()}>טעינה מחדש</button>
+            {onLogout && <button className="btn ghost" onClick={onLogout}>התנתקות</button>}
+          </div>
+        </>
+      )}
+    </main>
+  );
 }
 
 function LiveShell({ familyId, user, onLogout, onDemo }) {
   const data = useLiveData(familyId);
-  if (data.error) return <main className="loading"><p className="err">{data.error}</p></main>;
-  if (!data.family || !data.funds) return <Loading />;
+  if (data.error) {
+    return (
+      <main className="loading stuck">
+        <span className="wordmark small">המאזן</span>
+        <p className="err">לא הצלחנו לטעון את הנתונים: {data.error}</p>
+        <div className="row">
+          <button className="btn primary" onClick={() => location.reload()}>טעינה מחדש</button>
+          <button className="btn ghost" onClick={onLogout}>התנתקות</button>
+        </div>
+      </main>
+    );
+  }
+  if (!data.family || !data.funds) return <Loading stage={!data.family ? 'טוענים את פרטי המשפחה…' : 'טוענים את החסכונות…'} onLogout={onLogout} />;
   return <Shell {...data} user={user} onLogout={onLogout} onDemo={onDemo} />;
 }
 

@@ -717,3 +717,5 @@ body::before { background: color-mix(in srgb, #ffffff 88%, transparent); }
 .rp-form input { flex: 1 1 14rem; }
 .rp-form .hint { flex-basis: 100%; margin: 0; }
 .rp-actions { margin-top: .6rem; flex-wrap: wrap; align-items: center; }
+.loading.stuck { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .9rem; padding: 2rem 1.25rem; text-align: center; }
+.loading.stuck .err, .loading.stuck .hint { max-width: 26rem; margin: 0; }

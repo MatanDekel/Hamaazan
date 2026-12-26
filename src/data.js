@@ -35,7 +35,7 @@ export function useLiveData(familyId) {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const onErr = (e) => setError(e.message);
+    const onErr = (e) => setError((e.code ? `${e.code} — ` : '') + e.message);
     const u1 = onSnapshot(doc(db, 'families', familyId), (s) => setFamily({ id: s.id, ...s.data() }), onErr);
     const u2 = onSnapshot(
       collection(db, 'families', familyId, 'funds'),
